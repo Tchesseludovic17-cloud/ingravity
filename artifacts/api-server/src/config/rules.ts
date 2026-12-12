@@ -171,8 +171,18 @@ function loadRules(): ActionRule[] {
 
 let actionRules = loadRules();
 
+function normalizeActionType(value: string): string {
+  return value.trim().toLocaleLowerCase();
+}
+
+// La comparaison ignore la casse et les espaces autour : « Payment » et
+// « payment » doivent déclencher la même règle, sinon une simple variation
+// de casse contournerait le contrôle (type inconnu = approuvé par défaut).
 export function findRule(actionType: string): ActionRule | undefined {
-  return actionRules.find((rule) => rule.action_type === actionType);
+  const wanted = normalizeActionType(actionType);
+  return actionRules.find(
+    (rule) => normalizeActionType(rule.action_type) === wanted,
+  );
 }
 
 export function getActiveRules(): ActionRule[] {
