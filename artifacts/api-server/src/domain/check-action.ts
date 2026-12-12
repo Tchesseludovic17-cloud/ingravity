@@ -1,4 +1,4 @@
-export type Decision = "approved" | "blocked" | "pending_approval";
+ export type Decision = "approved" | "blocked" | "pending_approval";
 
 export interface ActionInput {
   actionType: string;
@@ -140,6 +140,15 @@ export function evaluateAction(
   }
 
   if (missingChecks.length > 0) {
+    // Un contrôle manquant impose au minimum une validation humaine, mais il ne
+    // doit jamais atténuer un blocage déjà établi par un autre contrôle.
+    if (thresholdExceeded && rule.action_if_exceeded === "blocked") {
+      return {
+        decision: "blocked",
+        reason: `${reasons.join("; ")} ; vérification incomplète (${missingChecks.join("; ")}) ; décision appliquée : blocked.`,
+        riskScore,
+      };
+    }
     return {
       decision: "pending_approval",
       reason: `Vérification incomplète : ${missingChecks.join("; ")} ; approbation humaine requise.`,
