@@ -17,6 +17,7 @@ writeFileSync(rulesPath, JSON.stringify({ rules: [
 ] }));
 
 let server: ChildProcess | undefined;
+let extraEnv: Record<string, string> = {};
 
 async function startServer(): Promise<void> {
   server = spawn("node", [path.join(root, "dist/index.mjs")], {
@@ -30,6 +31,7 @@ async function startServer(): Promise<void> {
       OLLAMA_BASE_URL: "http://127.0.0.1:1", // Ollama volontairement injoignable
       INGRAVITY_ADVISOR_TIMEOUT_MS: "300",
       LOG_LEVEL: "silent",
+      ...extraEnv,
     },
     stdio: "ignore",
   });
@@ -111,4 +113,95 @@ test("persistance : une action enregistrée survit au redémarrage", async () =>
   const html = (await (await fetch(`${BASE}/`)).text()).replace(/[\u202f\u00a0]/gu, " ");
   assert.ok(html.includes("7 777,77"),
     "l'action de test n'apparaît plus dans le tableau de bord après redémarrage");
+});
+
+// --- Parcours navigateur (dashboard) ---------------------------------------
+const browser = (url: string, init: RequestInit = {}) =>
+  fetch(`${BASE}${url}`, { redirect: "manual", ...init, headers: { accept: "text/html", ...(init.headers ?? {}) } });
+const form = (data: Record<string, string>) => new URLSearchParams(data).toString();
+const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
+
+async function loginCookie(): Promise<string> {
+  const r = await browser("/login", { method: "POST", headers: formHeaders, body: form({ api_key: KEY }) });
+  assert.equal(r.status, 303);
+  const cookie = r.headers.get("set-cookie") ?? "";
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Strict/);
+  return cookie.split(";")[0]!;
+}
+
+test("navigateur sans session : un clic sur un bouton renvoie vers /login", async () => {
+  const r = await browser("/actions/1/decision", { method: "POST", headers: formHeaders, body: form({ decision: "approved" }) });
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get("location"), "/login");
+});
+
+test("connexion : mauvaise clé refusée, bonne clé accordée", async () => {
+  const bad = await browser("/login", { method: "POST", headers: formHeaders, body: form({ api_key: "nope" }) });
+  assert.equal(bad.status, 401);
+  assert.equal(bad.headers.get("set-cookie"), null);
+  await loginCookie();
+});
+
+test("dashboard : approuver une action en attente fonctionne après connexion", async () => {
+  const cookie = await loginCookie();
+  await post("/api/check-action", { action_type: "payment", amount: 4321, metadata: {} });
+  const html = await (await fetch(`${BASE}/`)).text();
+  const ids = [...html.matchAll(/\/actions\/(\d+)\/decision/g)].map((m) => m[1]!);
+  const id = ids[ids.length - 1]!;
+  assert.ok(id, "aucune action en attente trouvée dans le dashboard");
+
+  const choice = await browser(`/actions/${id}/decision`, { method: "POST", headers: { ...formHeaders, cookie }, body: form({ decision: "approved" }) });
+  assert.equal(choice.status, 200); // page « exceptionnel ou durable ? »
+  const done = await browser(`/actions/${id}/decision`, {
+    method: "POST", headers: { ...formHeaders, cookie },
+    body: form({ decision: "approved", approval_scope: "exceptional" }),
+  });
+  assert.equal(done.status, 303);
+  const after = await (await fetch(`${BASE}/`)).text();
+  assert.ok(!after.includes(`/actions/${id}/decision`), "l'action devrait être tranchée");
+});
+
+test("déconnexion : la session ne fonctionne plus", async () => {
+  const cookie = await loginCookie();
+  await browser("/logout", { method: "POST", headers: { cookie } });
+  const r = await browser("/advisor/chat", { method: "POST", headers: { ...formHeaders, cookie }, body: form({ question: "test" }) });
+  assert.equal(r.status, 303);
+});
+
+test("/advisor/chat : refusé sans clé ni session, accepté avec", async () => {
+  const anon = await fetch(`${BASE}/advisor/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: "bonjour" }) });
+  assert.equal(anon.status, 401);
+  const cookie = await loginCookie();
+  const ok = await browser("/advisor/chat", { method: "POST", headers: { ...formHeaders, cookie }, body: form({ question: "bonjour" }) });
+  assert.equal(ok.status, 200);
+});
+
+// --- Type d'action inconnu -------------------------------------------------
+test("type inconnu : approuvé par défaut (comportement historique)", async () => {
+  const r = await (await post("/api/check-action", { action_type: "wire_transfer", amount: 99999, metadata: {} })).json();
+  assert.equal(r.decision, "approved");
+});
+
+test("type inconnu : INGRAVITY_UNKNOWN_ACTION_DECISION=pending_approval impose une validation", async () => {
+  await stopServer();
+  extraEnv = { INGRAVITY_UNKNOWN_ACTION_DECISION: "pending_approval" };
+  await startServer();
+  const r = await (await post("/api/check-action", { action_type: "wire_transfer", amount: 99999, metadata: {} })).json();
+  assert.equal(r.decision, "pending_approval");
+  const known = await (await post("/api/check-action", { action_type: "payment", amount: 50, metadata: {} })).json();
+  assert.equal(known.decision, "approved"); // un type connu n'est pas touché
+  await stopServer();
+  extraEnv = {};
+  await startServer();
+});
+
+test("type inconnu : une valeur invalide empêche le démarrage (pas d'ouverture silencieuse)", async () => {
+  const child = spawn("node", [path.join(root, "dist/index.mjs")], {
+    cwd: root, stdio: "ignore",
+    env: { ...process.env, PORT: String(PORT + 1), INGRAVITY_API_KEY: KEY, INGRAVITY_DATABASE_PATH: path.join(tmp, "x.sqlite"),
+      INGRAVITY_RULES_PATH: rulesPath, INGRAVITY_UNKNOWN_ACTION_DECISION: "approuve" },
+  });
+  const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
+  assert.notEqual(code, 0);
 });
