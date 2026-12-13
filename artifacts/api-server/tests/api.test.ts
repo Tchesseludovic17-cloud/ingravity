@@ -224,7 +224,7 @@ test("masquage : ni la base ni l'Advisor ne reçoivent les secrets, et la décis
   const ollamaPort = (fakeOllama.address() as { port: number }).port;
 
   await stopServer();
-  extraEnv = { OLLAMA_BASE_URL: `http://127.0.0.1:${ollamaPort}`, INGRAVITY_ADVISOR_TIMEOUT_MS: "3000" };
+  extraEnv = { OLLAMA_BASE_URL: `http://127.0.0.1:${ollamaPort}`, INGRAVITY_ADVISOR_TIMEOUT_MS: "3000", INGRAVITY_ADVISOR_WAIT_MS: "3000" };
   await startServer();
 
   const secret = "sk_live_abcdefghijklmnopqrstuv";
@@ -259,4 +259,97 @@ test("masquage : ni la base ni l'Advisor ne reçoivent les secrets, et la décis
   extraEnv = {};
   await startServer();
   fakeOllama.close();
+});
+
+// --- Latence : l'Advisor ne doit pas retarder la décision -------------------
+async function withFakeOllama(delayMs: number, answer: string, env: Record<string, string>, run: () => Promise<void>): Promise<void> {
+  const fake = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => setTimeout(() => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ response: answer }));
+    }, delayMs));
+  });
+  await new Promise<void>((r) => fake.listen(0, "127.0.0.1", r));
+  const port = (fake.address() as { port: number }).port;
+  await stopServer();
+  extraEnv = { OLLAMA_BASE_URL: `http://127.0.0.1:${port}`, ...env };
+  await startServer();
+  try {
+    await run();
+  } finally {
+    await stopServer();
+    extraEnv = {};
+    await startServer();
+    fake.closeAllConnections();
+    fake.close();
+  }
+}
+
+const timed = async (amount: number) => {
+  const t = performance.now();
+  const r = await post("/api/check-action", { action_type: "payment", amount, metadata: {} });
+  const body = await r.json();
+  return { ms: performance.now() - t, body };
+};
+
+function explanationInDb(amount: number): string | null {
+  const db = new DatabaseSync(path.join(tmp, "test.sqlite"), { readOnly: true });
+  const row = db.prepare("SELECT explanation FROM actions WHERE amount = ? ORDER BY id DESC LIMIT 1").get(amount) as { explanation: string | null } | undefined;
+  db.close();
+  return row?.explanation ?? null;
+}
+
+test("latence : un Advisor très lent ne retarde pas la réponse d'une action bloquée", async () => {
+  await withFakeOllama(4000, "lent", { INGRAVITY_ADVISOR_TIMEOUT_MS: "5000" }, async () => {
+    const blocked = await timed(20000);
+    assert.equal(blocked.body.decision, "blocked");
+    assert.equal(blocked.body.explanation, undefined);
+    assert.ok(blocked.ms < 800, `réponse en ${blocked.ms.toFixed(0)} ms, attendue sous 800 ms`);
+    const pending = await timed(5000);
+    assert.equal(pending.body.decision, "pending_approval");
+    assert.ok(pending.ms < 800, `réponse en ${pending.ms.toFixed(0)} ms`);
+  });
+});
+
+test("latence : l'explication arrive ensuite dans la base, masquée", async () => {
+  await withFakeOllama(600, "Écrire à support@example.com pour la règle.", { INGRAVITY_ADVISOR_TIMEOUT_MS: "5000" }, async () => {
+    const r = await timed(31337);
+    assert.ok(r.ms < 500);
+    assert.equal(r.body.explanation, undefined);
+    let saved: string | null = null;
+    for (let i = 0; i < 40 && !saved; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      saved = explanationInDb(31337);
+    }
+    assert.ok(saved, "l'explication n'a jamais été enregistrée");
+    assert.ok(!saved.includes("support@example.com"));
+    assert.ok(saved.includes("[PII_EMAIL]"));
+  });
+});
+
+test("latence : INGRAVITY_ADVISOR_WAIT_MS permet d'attendre l'explication dans la réponse", async () => {
+  await withFakeOllama(200, "Montant au-dessus de la limite.", { INGRAVITY_ADVISOR_WAIT_MS: "3000" }, async () => {
+    const r = await timed(20000);
+    assert.equal(r.body.decision, "blocked");
+    assert.equal(r.body.explanation, "Montant au-dessus de la limite.");
+  });
+});
+
+test("latence : une action approuvée reste instantanée même avec un Advisor lent", async () => {
+  await withFakeOllama(4000, "lent", { INGRAVITY_ADVISOR_TIMEOUT_MS: "5000", INGRAVITY_ADVISOR_WAIT_MS: "3000" }, async () => {
+    const r = await timed(50);
+    assert.equal(r.body.decision, "approved");
+    assert.ok(r.ms < 500, `${r.ms.toFixed(0)} ms`);
+  });
+});
+
+test("latence : INGRAVITY_ADVISOR_WAIT_MS invalide empêche le démarrage", async () => {
+  const child = spawn("node", [path.join(root, "dist/index.mjs")], {
+    cwd: root, stdio: "ignore",
+    env: { ...process.env, PORT: String(PORT + 2), INGRAVITY_API_KEY: KEY, INGRAVITY_DATABASE_PATH: path.join(tmp, "y.sqlite"),
+      INGRAVITY_RULES_PATH: rulesPath, INGRAVITY_ADVISOR_WAIT_MS: "beaucoup" },
+  });
+  const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
+  assert.notEqual(code, 0);
 });
