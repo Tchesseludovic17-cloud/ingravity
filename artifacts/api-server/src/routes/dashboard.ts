@@ -33,7 +33,7 @@ router.get("/", (_req, res): void => {
     .send(renderActionsPage(listActions()));
 });
 
-router.post("/advisor/chat", async (req, res): Promise<void> => {
+router.post("/advisor/chat", requireApiKey, async (req, res): Promise<void> => {
   const body: unknown = req.body;
   const question =
     isRecord(body) && typeof body["question"] === "string"
