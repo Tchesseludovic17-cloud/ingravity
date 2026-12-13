@@ -85,6 +85,12 @@ const updatePendingActionStatement = database.prepare(`
   WHERE id = ? AND decision = 'pending_approval'
 `);
 
+const updateExplanationStatement = database.prepare(`
+  UPDATE actions
+  SET explanation = ?
+  WHERE id = ? AND explanation IS NULL
+`);
+
 const getActionStatement = database.prepare(`
   SELECT id, action_type, amount, metadata_json, decision, reason, risk_score, explanation, created_at
   FROM actions
@@ -135,14 +141,14 @@ function inTransaction<T>(operation: () => T): T {
   }
 }
 
-export function recordAction(
+export function recordActionWithId(
   action: ActionInput,
   evaluation: ActionEvaluation,
-): StoredAction {
+): { id: number; stored: StoredAction } {
   const createdAt = new Date().toISOString();
-  withBusyRetry(() =>
+  const id = withBusyRetry(() =>
     inTransaction(() => {
-      insertAction.run(
+      const result = insertAction.run(
         action.actionType,
         action.amount ?? null,
         JSON.stringify(action.metadata),
@@ -152,10 +158,27 @@ export function recordAction(
         evaluation.explanation ?? null,
         createdAt,
       );
+      return Number(result.lastInsertRowid);
     }),
   );
 
-  return { ...action, ...evaluation, createdAt };
+  return { id, stored: { ...action, ...evaluation, createdAt } };
+}
+
+export function recordAction(
+  action: ActionInput,
+  evaluation: ActionEvaluation,
+): StoredAction {
+  return recordActionWithId(action, evaluation).stored;
+}
+
+/** Ajoute l'explication de l'Advisor après coup, sans jamais écraser un texte existant. */
+export function setActionExplanation(id: number, explanation: string): void {
+  withBusyRetry(() =>
+    inTransaction(() => {
+      updateExplanationStatement.run(explanation, id);
+    }),
+  );
 }
 
 export function listActions(): ActionListItem[] {
