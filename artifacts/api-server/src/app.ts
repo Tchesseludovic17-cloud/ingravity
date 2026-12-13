@@ -4,6 +4,7 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { checkActionHandler } from "./routes/check-action";
 import dashboardRouter from "./routes/dashboard";
+import loginRouter from "./routes/login";
 import mcpRouter from "./routes/mcp";
 import { logger } from "./lib/logger";
 import { requireApiKey } from "./middlewares/api-key";
@@ -33,6 +34,7 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+app.use(loginRouter);
 app.use(dashboardRouter);
 
 // The direct path is available for the requested POST /check-action endpoint.
