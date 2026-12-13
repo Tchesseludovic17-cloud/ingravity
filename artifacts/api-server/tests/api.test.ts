@@ -1,6 +1,8 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import http from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -204,4 +206,57 @@ test("type inconnu : une valeur invalide empêche le démarrage (pas d'ouverture
   });
   const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
   assert.notEqual(code, 0);
+});
+
+// --- Masquage des données sensibles ----------------------------------------
+test("masquage : ni la base ni l'Advisor ne reçoivent les secrets, et la décision ne change pas", async () => {
+  const received: string[] = [];
+  const fakeOllama = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      received.push(body);
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ response: "Contactez support@example.com pour la carte 4242 4242 4242 4242." }));
+    });
+  });
+  await new Promise<void>((r) => fakeOllama.listen(0, "127.0.0.1", r));
+  const ollamaPort = (fakeOllama.address() as { port: number }).port;
+
+  await stopServer();
+  extraEnv = { OLLAMA_BASE_URL: `http://127.0.0.1:${ollamaPort}`, INGRAVITY_ADVISOR_TIMEOUT_MS: "3000" };
+  await startServer();
+
+  const secret = "sk_live_abcdefghijklmnopqrstuv";
+  const card = "4242 4242 4242 4242";
+  const r = await (await post("/api/check-action", {
+    action_type: "payment", amount: 20000,
+    metadata: { note: `facture ${card}`, api_key: secret, contact: "client@example.com", n: 7 },
+  })).json();
+
+  assert.equal(r.decision, "blocked"); // décision prise sur les données brutes
+  assert.equal(received.length, 1, "l'Advisor aurait dû être appelé");
+  for (const forbidden of [secret, "4242 4242 4242 4242", "client@example.com"]) {
+    assert.ok(!received[0]!.includes(forbidden), `l'Advisor a reçu : ${forbidden}`);
+  }
+  assert.ok(!String(r.explanation).includes("support@example.com"), "l'explication contient un e-mail");
+  assert.ok(!String(r.explanation).includes("4242"), "l'explication contient une carte");
+
+  const db = new DatabaseSync(path.join(tmp, "test.sqlite"), { readOnly: true });
+  const rows = db.prepare("SELECT metadata_json, explanation FROM actions WHERE amount = 20000").all() as Array<Record<string, string>>;
+  db.close();
+  assert.ok(rows.length >= 1);
+  const stored = rows[rows.length - 1]!;
+  for (const forbidden of [secret, "4242 4242 4242 4242", "client@example.com", "support@example.com"]) {
+    assert.ok(!stored["metadata_json"]!.includes(forbidden) && !String(stored["explanation"]).includes(forbidden),
+      `la base contient : ${forbidden}`);
+  }
+  const meta = JSON.parse(stored["metadata_json"]!);
+  assert.equal(meta.n, 7); // les données ordinaires restent intactes
+  assert.ok(meta._ingravity_redacted.secret >= 1 && meta._ingravity_redacted.card >= 1);
+
+  await stopServer();
+  extraEnv = {};
+  await startServer();
+  fakeOllama.close();
 });
