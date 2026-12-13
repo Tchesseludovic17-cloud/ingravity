@@ -4,6 +4,7 @@ import {
   type ActionEvaluation,
   type ActionInput,
 } from "../domain/check-action";
+import { scrubData, scrubString, totalRedactions } from "../domain/scrubber";
 import { recordAction } from "../repositories/action-repository";
 import { explainDecision } from "./advisor";
 
@@ -39,11 +40,23 @@ export async function evaluateAndRecordAction(
           riskScore: unknownActionDecision === "blocked" ? 100 : 50,
         }
       : evaluateAction(action, rule);
-  const explanation = await explainDecision(action, rule, evaluation);
+  // Les règles ont été évaluées sur les données brutes. Tout ce qui sort
+  // d'ici (base de données, Advisor) est masqué : secrets, cartes, e-mails.
+  const scrubbed = scrubData(action.metadata);
+  const safeAction: ActionInput = {
+    ...action,
+    metadata:
+      totalRedactions(scrubbed.redactions) > 0
+        ? { ...scrubbed.data, _ingravity_redacted: scrubbed.redactions }
+        : scrubbed.data,
+  };
+
+  const rawExplanation = await explainDecision(safeAction, rule, evaluation);
+  const explanation = rawExplanation ? scrubString(rawExplanation) : undefined;
   const finalEvaluation = explanation
     ? { ...evaluation, explanation }
     : evaluation;
 
-  recordAction(action, finalEvaluation);
+  recordAction(safeAction, finalEvaluation);
   return finalEvaluation;
 }
