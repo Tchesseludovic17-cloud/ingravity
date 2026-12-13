@@ -5,8 +5,11 @@ import {
   type ActionInput,
 } from "../domain/check-action";
 import { scrubData, scrubString, totalRedactions } from "../domain/scrubber";
-import { recordAction } from "../repositories/action-repository";
-import { explainDecision } from "./advisor";
+import {
+  recordActionWithId,
+  setActionExplanation,
+} from "../repositories/action-repository";
+import { explainDecision, shouldAdvise } from "./advisor";
 
 type UnknownActionDecision = "approved" | "pending_approval" | "blocked";
 
@@ -23,6 +26,23 @@ function readUnknownActionDecision(): UnknownActionDecision {
 }
 
 const unknownActionDecision = readUnknownActionDecision();
+
+// INGRAVITY_ADVISOR_WAIT_MS : combien de temps la réponse de l'API peut attendre
+// l'explication de l'Advisor. Par défaut 0 : la décision est renvoyée tout de
+// suite, et l'explication est ajoutée au tableau de bord dès qu'elle est prête.
+function readAdvisorWaitMs(): number {
+  const raw = process.env["INGRAVITY_ADVISOR_WAIT_MS"]?.trim();
+  if (!raw) return 0;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(
+      `INGRAVITY_ADVISOR_WAIT_MS invalide : « ${raw} » (nombre de millisecondes, 0 ou plus).`,
+    );
+  }
+  return Math.min(value, 10_000);
+}
+
+const advisorWaitMs = readAdvisorWaitMs();
 
 /**
  * Runs the deterministic engine first, then the best-effort Advisor, and
@@ -51,12 +71,29 @@ export async function evaluateAndRecordAction(
         : scrubbed.data,
   };
 
-  const rawExplanation = await explainDecision(safeAction, rule, evaluation);
-  const explanation = rawExplanation ? scrubString(rawExplanation) : undefined;
-  const finalEvaluation = explanation
-    ? { ...evaluation, explanation }
-    : evaluation;
+  // La décision est enregistrée et renvoyée sans attendre le modèle.
+  const { id } = recordActionWithId(safeAction, evaluation);
+  if (!shouldAdvise(evaluation.decision)) {
+    return evaluation;
+  }
 
-  recordAction(safeAction, finalEvaluation);
-  return finalEvaluation;
+  const explained = explainDecision(safeAction, rule, evaluation)
+    .then((raw) => (raw ? scrubString(raw) : undefined))
+    .then((text) => {
+      if (text) setActionExplanation(id, text);
+      return text;
+    })
+    .catch(() => undefined);
+
+  if (advisorWaitMs <= 0) {
+    return evaluation;
+  }
+
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), advisorWaitMs);
+  });
+  const text = await Promise.race([explained, timeout]);
+  if (timer) clearTimeout(timer);
+  return text ? { ...evaluation, explanation: text } : evaluation;
 }
