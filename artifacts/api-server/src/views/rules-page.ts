@@ -147,6 +147,7 @@ export function renderRulesPage(
         <nav class="page-nav" aria-label="Navigation principale">
           <a href="/">Actions</a>
           <a href="/rules" aria-current="page">Règles actives</a>
+          <a href="/agents">Agents</a>
         </nav>
       </header>
       ${message ? `<p class="notice" role="status">${escapeHtml(message)}</p>` : ""}
