@@ -55,6 +55,7 @@ function renderActionRow(action: ActionListItem): string {
   return `<tr>
       <td><time datetime="${escapeHtml(action.createdAt)}">${formattedTimestamp}</time></td>
       <td class="action-type">${escapeHtml(action.actionType)}</td>
+      <td>${action.agentName ? escapeHtml(action.agentName) : "—"}</td>
       <td class="numeric">${amount}</td>
       <td><span class="status status-${action.decision}">${decision}</span></td>
       <td class="numeric">${action.riskScore}<span class="score-total"> / 100</span></td>
@@ -96,7 +97,7 @@ export function renderActionsPage(
 ): string {
   const rows =
     actions.length === 0
-      ? `<tr><td class="empty-state" colspan="7">Aucune action enregistrée pour l'instant</td></tr>`
+      ? `<tr><td class="empty-state" colspan="8">Aucune action enregistrée pour l'instant</td></tr>`
       : actions.map(renderActionRow).join("");
 
   return `<!doctype html>
@@ -185,6 +186,7 @@ export function renderActionsPage(
         <nav class="page-nav" aria-label="Navigation principale">
           <a href="/" aria-current="page">Actions</a>
           <a href="/rules">Règles actives</a>
+          <a href="/agents">Agents</a>
         </nav>
       </header>
       <section class="table-shell" aria-label="Liste des actions">
@@ -193,6 +195,7 @@ export function renderActionsPage(
             <tr>
               <th scope="col">Date et heure (UTC)</th>
               <th scope="col">Type d'action</th>
+              <th scope="col">Agent</th>
               <th scope="col">Montant</th>
               <th scope="col">Décision</th>
               <th scope="col">Score de risque</th>
