@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import type { ActionInput } from "../domain/check-action";
-import { requireApiKey } from "../middlewares/api-key";
+import { requireAgentOrAdmin, type Principal } from "../middlewares/api-key";
 import { evaluateAndRecordAction } from "../services/action-evaluation";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -53,7 +53,10 @@ export async function checkActionHandler(
     ...(typeof amount === "number" ? { amount } : {}),
     metadata,
   };
-  const finalEvaluation = await evaluateAndRecordAction(action);
+  const finalEvaluation = await evaluateAndRecordAction(
+    action,
+    res.locals["principal"] as Principal | undefined,
+  );
 
   res.json({
     decision: finalEvaluation.decision,
@@ -66,6 +69,6 @@ export async function checkActionHandler(
 }
 
 const router = Router();
-router.post("/check-action", requireApiKey, checkActionHandler);
+router.post("/check-action", requireAgentOrAdmin, checkActionHandler);
 
 export default router;
