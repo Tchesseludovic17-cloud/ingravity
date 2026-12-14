@@ -21,6 +21,7 @@ export interface ActionListItem {
   riskScore: number;
   explanation?: string;
   createdAt: string;
+  agentName?: string;
 }
 
 export type ManualActionDecision = Extract<Decision, "approved" | "blocked">;
@@ -32,7 +33,7 @@ const databasePath = configuredDatabasePath
 
 mkdirSync(path.dirname(databasePath), { recursive: true });
 
-const database = new DatabaseSync(databasePath);
+export const database = new DatabaseSync(databasePath);
 // Keep schema setup as separate statements: node:sqlite can report the result
 // of journal_mode as a row, which made multi-statement initialization brittle
 // across Node versions.
@@ -59,6 +60,12 @@ const columns = database
 if (!columns.includes("explanation")) {
   database.exec("ALTER TABLE actions ADD COLUMN explanation TEXT");
 }
+if (!columns.includes("agent_id")) {
+  database.exec("ALTER TABLE actions ADD COLUMN agent_id TEXT");
+}
+if (!columns.includes("agent_name")) {
+  database.exec("ALTER TABLE actions ADD COLUMN agent_name TEXT");
+}
 
 const insertAction = database.prepare(`
   INSERT INTO actions (
@@ -69,12 +76,14 @@ const insertAction = database.prepare(`
     reason,
     risk_score,
     explanation,
-    created_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    created_at,
+    agent_id,
+    agent_name
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
 const listActionsStatement = database.prepare(`
-  SELECT id, action_type, amount, decision, risk_score, explanation, created_at
+  SELECT id, action_type, amount, decision, risk_score, explanation, created_at, agent_name
   FROM actions
   ORDER BY created_at DESC, id DESC
 `);
@@ -109,7 +118,7 @@ function isBusyError(error: unknown): boolean {
   );
 }
 
-function withBusyRetry<T>(operation: () => T): T {
+export function withBusyRetry<T>(operation: () => T): T {
   let delayMs = 25;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
@@ -125,7 +134,7 @@ function withBusyRetry<T>(operation: () => T): T {
   throw new Error("SQLite operation failed after retries.");
 }
 
-function inTransaction<T>(operation: () => T): T {
+export function inTransaction<T>(operation: () => T): T {
   database.exec("BEGIN IMMEDIATE");
   try {
     const result = operation();
@@ -141,9 +150,15 @@ function inTransaction<T>(operation: () => T): T {
   }
 }
 
+export interface ActionAgent {
+  id: string;
+  name: string;
+}
+
 export function recordActionWithId(
   action: ActionInput,
   evaluation: ActionEvaluation,
+  agent?: ActionAgent,
 ): { id: number; stored: StoredAction } {
   const createdAt = new Date().toISOString();
   const id = withBusyRetry(() =>
@@ -157,6 +172,8 @@ export function recordActionWithId(
         evaluation.riskScore,
         evaluation.explanation ?? null,
         createdAt,
+        agent?.id ?? null,
+        agent?.name ?? null,
       );
       return Number(result.lastInsertRowid);
     }),
@@ -195,6 +212,9 @@ export function listActions(): ActionListItem[] {
         ? { explanation: String(row["explanation"]) }
         : {}),
       createdAt: String(row["created_at"]),
+      ...(typeof row["agent_name"] === "string"
+        ? { agentName: String(row["agent_name"]) }
+        : {}),
     };
   });
 }
