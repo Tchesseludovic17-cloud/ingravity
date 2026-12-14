@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { findAgentByToken, type Agent } from "../repositories/agent-repository";
 import type { RequestHandler } from "express";
 import { getArtifactDirectory } from "../lib/paths";
 
@@ -99,24 +100,54 @@ export function destroySession(cookieHeader: string | undefined): string {
   return `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
 }
 
-// Accepte la clé dans l'en-tête X-API-Key (n8n, curl, agents) OU une session
-// de navigateur ouverte via /login (dashboard). Les requêtes de navigateur
-// sans session sont renvoyées vers /login ; les autres reçoivent 401.
-export const requireApiKey: RequestHandler = (req, res, next): void => {
-  if (hasValidApiKey(req.header("X-API-Key")) || hasValidSession(req.header("Cookie"))) {
-    next();
-    return;
-  }
+export type Principal = { kind: "admin" } | { kind: "agent"; agent: Agent };
 
+/**
+ * Qui appelle ? « admin » = clé maître (en-tête) ou session de dashboard ;
+ * « agent » = jeton d'un agent (ig_agent_…). Un agent n'a jamais les droits admin.
+ */
+export function resolvePrincipal(
+  apiKey: string | undefined,
+  cookieHeader: string | undefined,
+): Principal | undefined {
+  if (hasValidApiKey(apiKey) || hasValidSession(cookieHeader)) {
+    return { kind: "admin" };
+  }
+  if (apiKey) {
+    const agent = findAgentByToken(apiKey);
+    if (agent) return { kind: "agent", agent };
+  }
+  return undefined;
+}
+
+function deny(req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]): void {
   const wantsHtml = (req.header("Accept") ?? "").includes("text/html");
   if (wantsHtml && !req.header("X-API-Key")) {
     res.redirect(303, "/login");
     return;
   }
-
   res.status(401).json({
     error: "Unauthorized",
-    message: "Une clé API valide est requise dans l’en-tête X-API-Key.",
+    message: "A valid API key is required in the X-API-Key header.",
   });
+}
+
+// Routes d'administration : clé maître ou session uniquement (jamais un agent).
+export const requireApiKey: RequestHandler = (req, res, next): void => {
+  if (hasValidApiKey(req.header("X-API-Key")) || hasValidSession(req.header("Cookie"))) {
+    next();
+    return;
+  }
+  deny(req, res);
 };
 
+// check-action : clé maître, session ou jeton d'agent.
+export const requireAgentOrAdmin: RequestHandler = (req, res, next): void => {
+  const principal = resolvePrincipal(req.header("X-API-Key"), req.header("Cookie"));
+  if (!principal) {
+    deny(req, res);
+    return;
+  }
+  res.locals["principal"] = principal;
+  next();
+};
