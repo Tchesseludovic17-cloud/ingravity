@@ -4,27 +4,27 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { getActiveRules } from "../config/rules";
 import { listActions } from "../repositories/action-repository";
-import { hasValidApiKey } from "../middlewares/api-key";
+import { resolvePrincipal, type Principal } from "../middlewares/api-key";
 import { evaluateAndRecordAction } from "../services/action-evaluation";
 
 const router = Router();
 
-function unauthorized(req: Request, res: Response): boolean {
+function authenticate(req: Request, res: Response): Principal | undefined {
   const apiKey = req.header("X-API-Key");
   const bearer = req.header("Authorization")?.replace(/^Bearer\s+/iu, "");
-  const candidate = apiKey ?? bearer;
-  if (hasValidApiKey(candidate)) {
-    return false;
+  const principal = resolvePrincipal(apiKey ?? bearer, undefined);
+  if (principal) {
+    return principal;
   }
 
   res.status(401).json({
     error: "Unauthorized",
-    message: "Une clé API valide est requise via X-API-Key ou Authorization: Bearer.",
+    message: "A valid API key or agent token is required via X-API-Key or Authorization: Bearer.",
   });
-  return true;
+  return undefined;
 }
 
-function createMcpServer(): McpServer {
+function createMcpServer(principal: Principal): McpServer {
   const server = new McpServer({
     name: "ingravity-gateway",
     version: "0.1.0",
@@ -43,11 +43,14 @@ function createMcpServer(): McpServer {
       },
     },
     async ({ action_type, amount, metadata }) => {
-      const evaluation = await evaluateAndRecordAction({
-        actionType: action_type.trim(),
-        ...(amount === undefined ? {} : { amount }),
-        metadata,
-      });
+      const evaluation = await evaluateAndRecordAction(
+        {
+          actionType: action_type.trim(),
+          ...(amount === undefined ? {} : { amount }),
+          metadata,
+        },
+        principal,
+      );
       const result = {
         decision: evaluation.decision,
         reason: evaluation.reason,
@@ -62,20 +65,23 @@ function createMcpServer(): McpServer {
     },
   );
 
-  server.registerTool(
-    "ingravity_list_actions",
-    {
-      title: "Consulter l’historique InGravity",
-      description: "Retourne les dernières actions évaluées et leurs décisions.",
-    },
-    async () => {
-      const actions = listActions();
-      return {
-        content: [{ type: "text", text: JSON.stringify(actions) }],
-        structuredContent: { actions },
-      };
-    },
-  );
+  if (principal.kind === "admin") {
+    server.registerTool(
+      "ingravity_list_actions",
+      {
+        title: "Consulter l’historique InGravity",
+        description: "Retourne les dernières actions évaluées et leurs décisions.",
+      },
+      async () => {
+        const actions = listActions();
+        return {
+          content: [{ type: "text", text: JSON.stringify(actions) }],
+          structuredContent: { actions },
+        };
+      },
+    );
+
+  }
 
   server.registerTool(
     "ingravity_get_rules",
@@ -96,7 +102,8 @@ function createMcpServer(): McpServer {
 }
 
 async function handleMcp(req: Request, res: Response): Promise<void> {
-  if (unauthorized(req, res)) {
+  const principal = authenticate(req, res);
+  if (!principal) {
     return;
   }
 
@@ -105,7 +112,7 @@ async function handleMcp(req: Request, res: Response): Promise<void> {
     // per-client state in the API process.
     sessionIdGenerator: undefined,
   });
-  const server = createMcpServer();
+  const server = createMcpServer(principal);
   await server.connect(transport);
   await transport.handleRequest(req, res, req.body);
 }
