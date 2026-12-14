@@ -173,6 +173,35 @@ SQLite initialization now runs each PRAGMA and schema operation separately, dete
    finished downloading the model. Try `"amount":500` for `approved`, or
    `"amount":1250` for `pending_approval`.
 
+### Agent identities, kill switch and circuit breaker
+
+Give each agent its own token instead of sharing the main API key. Create one
+from the dashboard (**Agents** tab) or with the API:
+
+```bash
+curl -X POST http://localhost:8080/api/agents \
+  -H "X-API-Key: $INGRAVITY_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "billing-bot"}'
+# -> {"agent": {...}, "token": "ig_agent_..."}   (shown once, only its hash is stored)
+```
+
+The agent then sends its own token in `X-API-Key` (or `Authorization: Bearer`)
+on `/check-action` and `/mcp`. An agent token can evaluate actions and nothing
+else: it cannot create agents, edit rules or approve anything.
+
+- **Suspend / resume / revoke:** `POST /api/agents/:id/suspend|resume|revoke`.
+  Effects are immediate. A revoked agent can never be reactivated.
+- **Global kill switch:** `POST /api/kill-switch` with `{"active": true, "reason": "..."}`
+  blocks every action from every key until turned off. It survives restarts.
+- **Circuit breaker:** an agent whose actions are blocked by the rules
+  `INGRAVITY_BREAKER_THRESHOLD` times (default 5) within
+  `INGRAVITY_BREAKER_WINDOW_SECONDS` seconds (default 60) is suspended
+  automatically. Set the threshold to `0` to disable it. Requests made with the
+  main API key are not tied to an agent and are never auto-suspended.
+
+Blocked-by-control decisions (kill switch, suspended or revoked agent) are
+recorded in the action history like any other decision.
+
 ### Alternative: manual installation without Docker
 
 Use this mode if you prefer to install each service directly on the host.
