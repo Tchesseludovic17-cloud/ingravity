@@ -4,8 +4,17 @@ import {
   type ActionEvaluation,
   type ActionInput,
 } from "../domain/check-action";
+import { BlockWindow } from "../domain/circuit-breaker";
+import type { Principal } from "../middlewares/api-key";
+import {
+  AgentError,
+  changeAgentStatus,
+  getAgent,
+  getKillSwitch,
+} from "../repositories/agent-repository";
 import { scrubData, scrubString, totalRedactions } from "../domain/scrubber";
 import {
+  type ActionAgent,
   recordActionWithId,
   setActionExplanation,
 } from "../repositories/action-repository";
@@ -44,13 +53,84 @@ function readAdvisorWaitMs(): number {
 
 const advisorWaitMs = readAdvisorWaitMs();
 
+// Disjoncteur : INGRAVITY_BREAKER_THRESHOLD blocages décidés par les règles en
+// INGRAVITY_BREAKER_WINDOW_SECONDS secondes suspendent l'agent (0 = désactivé).
+function readNonNegativeInt(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} invalide : « ${raw} » (entier, 0 ou plus).`);
+  }
+  return value;
+}
+
+const breakerThreshold = readNonNegativeInt("INGRAVITY_BREAKER_THRESHOLD", 5);
+const breakerWindowSeconds = Math.max(1, readNonNegativeInt("INGRAVITY_BREAKER_WINDOW_SECONDS", 60));
+const blockWindow = new BlockWindow(breakerThreshold, breakerWindowSeconds * 1000);
+
+function recordControlBlock(
+  action: ActionInput,
+  reason: string,
+  agent: ActionAgent | undefined,
+): ActionEvaluation {
+  const evaluation: ActionEvaluation = { decision: "blocked", reason, riskScore: 100 };
+  recordActionWithId(maskAction(action), evaluation, agent);
+  return evaluation;
+}
+
+function maskAction(action: ActionInput): ActionInput {
+  const scrubbed = scrubData(action.metadata);
+  return {
+    ...action,
+    metadata:
+      totalRedactions(scrubbed.redactions) > 0
+        ? { ...scrubbed.data, _ingravity_redacted: scrubbed.redactions }
+        : scrubbed.data,
+  };
+}
+
 /**
  * Runs the deterministic engine first, then the best-effort Advisor, and
  * persists the final response. The Advisor cannot alter the decision.
  */
 export async function evaluateAndRecordAction(
   action: ActionInput,
+  principal?: Principal,
 ): Promise<ActionEvaluation> {
+  const agent: ActionAgent | undefined =
+    principal?.kind === "agent"
+      ? { id: principal.agent.id, name: principal.agent.name }
+      : undefined;
+
+  // 1) Interrupteur global, 2) statut de l'agent : avant toute règle, en base
+  //    à chaque appel (pas de cache), pour qu'un blocage soit immédiat.
+  const killSwitch = getKillSwitch();
+  if (killSwitch.active) {
+    return recordControlBlock(
+      action,
+      `Global kill switch is active: all actions are blocked.${killSwitch.reason ? ` Reason: ${killSwitch.reason}` : ""}`,
+      agent,
+    );
+  }
+  if (agent) {
+    const current = getAgent(agent.id);
+    if (!current || current.status === "revoked") {
+      return recordControlBlock(
+        action,
+        `Agent "${agent.name}" has been revoked: its credentials are no longer valid.`,
+        agent,
+      );
+    }
+    if (current.status === "suspended") {
+      return recordControlBlock(
+        action,
+        `Agent "${agent.name}" is suspended: its actions are blocked until an administrator resumes it.${current.statusReason ? ` Reason: ${current.statusReason}` : ""}`,
+        agent,
+      );
+    }
+  }
+
   const rule = findRule(action.actionType);
   const evaluation: ActionEvaluation =
     !rule && unknownActionDecision !== "approved"
@@ -62,22 +142,36 @@ export async function evaluateAndRecordAction(
       : evaluateAction(action, rule);
   // Les règles ont été évaluées sur les données brutes. Tout ce qui sort
   // d'ici (base de données, Advisor) est masqué : secrets, cartes, e-mails.
-  const scrubbed = scrubData(action.metadata);
-  const safeAction: ActionInput = {
-    ...action,
-    metadata:
-      totalRedactions(scrubbed.redactions) > 0
-        ? { ...scrubbed.data, _ingravity_redacted: scrubbed.redactions }
-        : scrubbed.data,
-  };
+  const safeAction = maskAction(action);
 
-  // La décision est enregistrée et renvoyée sans attendre le modèle.
-  const { id } = recordActionWithId(safeAction, evaluation);
-  if (!shouldAdvise(evaluation.decision)) {
-    return evaluation;
+  // Disjoncteur : trop de blocages décidés par les règles en peu de temps.
+  let finalEvaluation = evaluation;
+  if (agent && evaluation.decision === "blocked" && blockWindow.record(agent.id)) {
+    try {
+      changeAgentStatus(
+        agent.id,
+        "suspend",
+        `Circuit breaker: ${breakerThreshold} blocked actions in ${breakerWindowSeconds}s`,
+        "auto",
+      );
+      blockWindow.reset(agent.id);
+      finalEvaluation = {
+        ...evaluation,
+        reason: `${evaluation.reason} Agent "${agent.name}" was suspended automatically after ${breakerThreshold} blocked actions in ${breakerWindowSeconds} seconds.`,
+      };
+    } catch (error) {
+      // Déjà suspendu ou révoqué entre-temps : rien d'autre à faire.
+      if (!(error instanceof AgentError)) throw error;
+    }
   }
 
-  const explained = explainDecision(safeAction, rule, evaluation)
+  // La décision est enregistrée et renvoyée sans attendre le modèle.
+  const { id } = recordActionWithId(safeAction, finalEvaluation, agent);
+  if (!shouldAdvise(finalEvaluation.decision)) {
+    return finalEvaluation;
+  }
+
+  const explained = explainDecision(safeAction, rule, finalEvaluation)
     .then((raw) => (raw ? scrubString(raw) : undefined))
     .then((text) => {
       if (text) setActionExplanation(id, text);
@@ -86,7 +180,7 @@ export async function evaluateAndRecordAction(
     .catch(() => undefined);
 
   if (advisorWaitMs <= 0) {
-    return evaluation;
+    return finalEvaluation;
   }
 
   let timer: NodeJS.Timeout | undefined;
@@ -95,5 +189,5 @@ export async function evaluateAndRecordAction(
   });
   const text = await Promise.race([explained, timeout]);
   if (timer) clearTimeout(timer);
-  return text ? { ...evaluation, explanation: text } : evaluation;
+  return text ? { ...finalEvaluation, explanation: text } : finalEvaluation;
 }
