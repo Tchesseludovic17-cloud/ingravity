@@ -21,7 +21,7 @@ The API's `reason` text is currently returned in French. For this request, the r
 ```json
 {
   "decision": "blocked",
-  "reason": "Montant 100000 atteint le seuil de blocage automatique de 100000 ; action bloquée.",
+  "reason": "Amount 100000 reaches the automatic block threshold of 100000; action blocked.",
   "risk_score": 100
 }
 ```
@@ -47,6 +47,16 @@ The Advisor uses Ollama at `http://127.0.0.1:11434` and the `qwen2.5:3b`
 model by default. Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` to override
 these values. If Ollama is unavailable, the model is missing, or the request
 fails, the API continues normally and omits `explanation`.
+
+Explanations are written in English by default. Set
+`INGRAVITY_ADVISOR_LANGUAGE` (for example `French`) to change the language of
+the Advisor's explanations and chat answers. The dashboard and API messages
+are in English.
+
+The API answers immediately. For blocked or pending actions, the explanation is
+added to the action in the dashboard as soon as the Advisor has written it. To
+wait for it inside the API response instead, set `INGRAVITY_ADVISOR_WAIT_MS`
+(for example `3000`).
 
 When a pending action is approved from the dashboard, the Advisor asks whether
 the approval is exceptional (one time) or durable. Exceptional approval never
