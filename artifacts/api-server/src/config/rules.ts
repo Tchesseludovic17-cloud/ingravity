@@ -21,7 +21,7 @@ function isDecision(value: unknown): value is Decision {
 
 function parseRule(value: unknown, index: number): ActionRule {
   if (!isRecord(value)) {
-    throw new Error(`La règle numéro ${index + 1} doit être un objet JSON.`);
+    throw new Error(`Rule number ${index + 1} must be a JSON object.`);
   }
 
   const {
@@ -37,7 +37,7 @@ function parseRule(value: unknown, index: number): ActionRule {
   } = value;
   if (typeof action_type !== "string" || action_type.trim().length === 0) {
     throw new Error(
-      `La règle numéro ${index + 1} doit définir un action_type non vide.`,
+      `Rule number ${index + 1} must define a non-empty action_type.`,
     );
   }
   const hasAmountThreshold = max_amount !== undefined;
@@ -47,7 +47,7 @@ function parseRule(value: unknown, index: number): ActionRule {
       max_amount < 0)
   ) {
     throw new Error(
-      `La règle « ${action_type} » doit définir un max_amount positif ou nul.`,
+      `Rule "${action_type}" must define a max_amount that is zero or positive.`,
     );
   }
   const hasSendThreshold = max_sends !== undefined;
@@ -57,12 +57,12 @@ function parseRule(value: unknown, index: number): ActionRule {
       max_sends < 0)
   ) {
     throw new Error(
-      `La règle « ${action_type} » doit définir un max_sends positif ou nul.`,
+      `Rule "${action_type}" must define a max_sends that is zero or positive.`,
     );
   }
   if (hasSendThreshold && (typeof send_count_field !== "string" || send_count_field.trim().length === 0)) {
     throw new Error(
-      `La règle « ${action_type} » doit définir le champ send_count_field pour compter les envois.`,
+      `Rule "${action_type}" must define send_count_field to count sends.`,
     );
   }
   if (sensitive_keywords !== undefined &&
@@ -71,23 +71,23 @@ function parseRule(value: unknown, index: number): ActionRule {
       sensitive_keywords.some((keyword) => typeof keyword !== "string" || keyword.trim().length === 0))
   ) {
     throw new Error(
-      `La règle « ${action_type} » doit définir une liste de mots-clés sensibles non vide.`,
+      `Rule "${action_type}" must define a non-empty list of sensitive_keywords.`,
     );
   }
   if (sensitive_keywords !== undefined && (typeof keyword_field !== "string" || keyword_field.trim().length === 0)) {
     throw new Error(
-      `La règle « ${action_type} » doit définir le champ keyword_field pour analyser les mots-clés.`,
+      `Rule "${action_type}" must define keyword_field to scan for keywords.`,
     );
   }
   if (hasAmountThreshold || hasSendThreshold || sensitive_keywords !== undefined) {
     if (!isDecision(action_if_exceeded)) {
       throw new Error(
-        `La règle « ${action_type} » doit définir action_if_exceeded avec approved, blocked ou pending_approval.`,
+        `Rule "${action_type}" must set action_if_exceeded to approved, blocked or pending_approval.`,
       );
     }
   } else if (!isDecision(action_if_matched)) {
     throw new Error(
-      `La règle « ${action_type} » doit définir au moins un seuil ou action_if_matched valide.`,
+      `Rule "${action_type}" must define at least one threshold or a valid action_if_matched.`,
     );
   }
   if (
@@ -98,7 +98,7 @@ function parseRule(value: unknown, index: number): ActionRule {
       block_at_or_above <= max_amount)
   ) {
     throw new Error(
-      `La règle « ${action_type} » doit définir block_at_or_above comme un nombre supérieur à max_amount.`,
+      `Rule "${action_type}" must define block_at_or_above as a number greater than max_amount.`,
     );
   }
 
@@ -121,14 +121,14 @@ function parseRule(value: unknown, index: number): ActionRule {
 
 export function parseRules(rawRules: unknown): ActionRule[] {
   if (!Array.isArray(rawRules)) {
-    throw new Error("Les règles doivent être une liste JSON.");
+    throw new Error("Rules must be a JSON list.");
   }
   const rules = rawRules.map(parseRule);
   const actionTypes = new Set<string>();
   for (const rule of rules) {
     if (actionTypes.has(rule.action_type)) {
       throw new Error(
-        `Plusieurs règles définissent le même action_type : « ${rule.action_type} ».`,
+        `Several rules define the same action_type: "${rule.action_type}".`,
       );
     }
     actionTypes.add(rule.action_type);
@@ -151,7 +151,7 @@ function loadRules(): ActionRule[] {
     parsed = JSON.parse(readFileSync(rulesPath, "utf8")) as unknown;
   } catch (error) {
     throw new Error(
-      `Impossible de lire le fichier de règles ${rulesPath}. Vérifiez qu’il existe et que son contenu est un JSON valide.`,
+      `Cannot read the rules file ${rulesPath}. Check that it exists and contains valid JSON.`,
       { cause: error },
     );
   }
@@ -163,7 +163,7 @@ function loadRules(): ActionRule[] {
       : undefined;
   if (!rawRules) {
     throw new Error(
-      "Le fichier de règles doit contenir une liste ou un objet { \"rules\": [...] }.",
+      "The rules file must contain a list or an object { \"rules\": [...] }.",
     );
   }
 
