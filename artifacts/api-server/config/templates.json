@@ -1,8 +1,8 @@
 [
   {
     "id": "payments",
-    "name": "Paiements",
-    "description": "Approbation au-delà de 1 000 et blocage automatique à partir de 100 000.",
+    "name": "Payments",
+    "description": "Requires approval above 1,000 and blocks automatically from 100,000.",
     "rules": [
       {
         "action_type": "payment",
@@ -15,7 +15,7 @@
   {
     "id": "emails",
     "name": "Emails",
-    "description": "Demande une approbation au-delà de 20 envois ou si un mot-clé sensible est détecté.",
+    "description": "Requires approval above 20 sends or when a sensitive keyword is detected.",
     "rules": [
       {
         "action_type": "email",
@@ -34,8 +34,8 @@
   },
   {
     "id": "file-access",
-    "name": "Accès fichiers",
-    "description": "Bloque la suppression de fichiers et met en attente le partage externe.",
+    "name": "File access",
+    "description": "Blocks file deletion and holds external sharing for approval.",
     "rules": [
       {
         "action_type": "file_delete",
