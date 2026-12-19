@@ -1,4 +1,4 @@
- export type Decision = "approved" | "blocked" | "pending_approval";
+  export type Decision = "approved" | "blocked" | "pending_approval";
 
 export interface ActionInput {
   actionType: string;
@@ -25,6 +25,10 @@ export interface ActionEvaluation {
   explanation?: string;
 }
 
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function evaluateAction(
   action: ActionInput,
   rule: ActionRule | undefined,
@@ -32,7 +36,7 @@ export function evaluateAction(
   if (!rule) {
     return {
       decision: "approved",
-      reason: `Aucune règle ne correspond à l’action « ${action.actionType} » ; approbation par défaut.`,
+      reason: `No rule matches the action "${action.actionType}"; approved by default.`,
       riskScore: 0,
     };
   }
@@ -40,7 +44,7 @@ export function evaluateAction(
   if (rule.action_if_matched) {
     return {
       decision: rule.action_if_matched,
-      reason: `Le type d’action « ${action.actionType} » correspond à une règle qui impose « ${rule.action_if_matched} ».`,
+      reason: `The action type "${action.actionType}" matches a rule that imposes "${rule.action_if_matched}".`,
       riskScore: 100,
     };
   }
@@ -73,7 +77,7 @@ export function evaluateAction(
       ) {
         return {
           decision: "blocked",
-          reason: `Montant ${action.amount} atteint le seuil de blocage automatique de ${rule.block_at_or_above} ; action bloquée.`,
+          reason: `Amount ${action.amount} reaches the automatic block threshold of ${rule.block_at_or_above}; action blocked.`,
           riskScore,
         };
       }
@@ -81,7 +85,7 @@ export function evaluateAction(
       if (action.amount > rule.max_amount) {
         thresholdExceeded = true;
         reasons.push(
-          `montant ${action.amount} supérieur à la limite de ${rule.max_amount}`,
+          `amount ${action.amount} exceeds the limit of ${rule.max_amount}`,
         );
       }
     }
@@ -95,7 +99,7 @@ export function evaluateAction(
       sendCount < 0
     ) {
       missingChecks.push(
-        `nombre d’envois absent ou invalide (champ metadata.${rule.send_count_field})`,
+        `send count missing or invalid (field metadata.${rule.send_count_field})`,
       );
     } else {
       const sendRisk =
@@ -112,7 +116,7 @@ export function evaluateAction(
       if (sendCount > rule.max_sends) {
         thresholdExceeded = true;
         reasons.push(
-          `${sendCount} envois dépassent la limite de ${rule.max_sends}`,
+          `${sendCount} sends exceed the limit of ${rule.max_sends}`,
         );
       }
     }
@@ -122,7 +126,7 @@ export function evaluateAction(
     const content = action.metadata[rule.keyword_field];
     if (typeof content !== "string") {
       missingChecks.push(
-        `contenu absent ou invalide (champ metadata.${rule.keyword_field})`,
+        `content missing or invalid (field metadata.${rule.keyword_field})`,
       );
     } else {
       const normalizedContent = content.toLocaleLowerCase();
@@ -133,7 +137,7 @@ export function evaluateAction(
         thresholdExceeded = true;
         riskScore = 100;
         reasons.push(
-          `mot(s)-clé(s) sensible(s) détecté(s) : ${matchedKeywords.join(", ")}`,
+          `sensitive keyword(s) detected: ${matchedKeywords.join(", ")}`,
         );
       }
     }
@@ -145,13 +149,13 @@ export function evaluateAction(
     if (thresholdExceeded && rule.action_if_exceeded === "blocked") {
       return {
         decision: "blocked",
-        reason: `${reasons.join("; ")} ; vérification incomplète (${missingChecks.join("; ")}) ; décision appliquée : blocked.`,
+        reason: `${sentence(reasons.join("; "))}; incomplete check (${missingChecks.join("; ")}); decision applied: blocked.`,
         riskScore,
       };
     }
     return {
       decision: "pending_approval",
-      reason: `Vérification incomplète : ${missingChecks.join("; ")} ; approbation humaine requise.`,
+      reason: `Incomplete check: ${missingChecks.join("; ")}; human approval required.`,
       riskScore,
     };
   }
@@ -160,7 +164,7 @@ export function evaluateAction(
     const decision = rule.action_if_exceeded ?? "pending_approval";
     return {
       decision,
-      reason: `${reasons.join("; ")} ; décision appliquée : ${decision}.`,
+      reason: `${sentence(reasons.join("; "))}; decision applied: ${decision}.`,
       riskScore,
     };
   }
@@ -168,7 +172,7 @@ export function evaluateAction(
   if (rule.max_amount !== undefined) {
     return {
       decision: "approved",
-      reason: `Montant conforme à la limite configurée de ${rule.max_amount}.`,
+      reason: `Amount is within the configured limit of ${rule.max_amount}.`,
       riskScore,
     };
   }
@@ -176,7 +180,7 @@ export function evaluateAction(
   if (rule.max_sends !== undefined && rule.send_count_field) {
     return {
       decision: "approved",
-      reason: `Nombre d’envois conforme à la limite configurée de ${rule.max_sends}.`,
+      reason: `Send count is within the configured limit of ${rule.max_sends}.`,
       riskScore,
     };
   }
@@ -184,14 +188,14 @@ export function evaluateAction(
   if (rule.sensitive_keywords?.length) {
     return {
       decision: "approved",
-      reason: "Aucun mot-clé sensible configuré n’a été détecté.",
+      reason: "No configured sensitive keyword was detected.",
       riskScore,
     };
   }
 
   return {
     decision: "approved",
-    reason: "Aucun seuil configuré n’a été dépassé.",
+    reason: "No configured threshold was exceeded.",
     riskScore,
   };
 }
