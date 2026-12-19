@@ -9,10 +9,10 @@ const payment: ActionRule = {
   block_at_or_above: 10000,
 };
 
-test("aucune règle : approbation par défaut, risque 0", () => {
+test("aucune règle : validation humaine par défaut, jamais d'approbation automatique", () => {
   const r = evaluateAction({ actionType: "inconnu", metadata: {} }, undefined);
-  assert.equal(r.decision, "approved");
-  assert.equal(r.riskScore, 0);
+  assert.equal(r.decision, "pending_approval");
+  assert.equal(r.riskScore, 50);
 });
 
 test("paiement sous la limite : approuvé", () => {
