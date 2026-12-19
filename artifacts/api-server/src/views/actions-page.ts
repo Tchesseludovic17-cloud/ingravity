@@ -8,11 +8,11 @@ const decisionLabels: Record<Decision, string> = {
   pending_approval: "pending_approval",
 };
 
-const amountFormatter = new Intl.NumberFormat("fr-FR", {
+const amountFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
-const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
+const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
   timeZone: "UTC",
@@ -44,13 +44,13 @@ function renderActionRow(action: ActionListItem): string {
     action.decision === "pending_approval"
       ? `<div class="action-controls">
           <form method="post" action="/actions/${action.id}/decision">
-            <button class="button button-approve" type="submit" name="decision" value="approved" aria-label="Approuver l’action ${escapeHtml(action.actionType)}">Approuver</button>
+            <button class="button button-approve" type="submit" name="decision" value="approved" aria-label="Approve the action ${escapeHtml(action.actionType)}">Approve</button>
           </form>
           <form method="post" action="/actions/${action.id}/decision">
-            <button class="button button-block" type="submit" name="decision" value="blocked" aria-label="Bloquer l’action ${escapeHtml(action.actionType)}">Bloquer</button>
+            <button class="button button-block" type="submit" name="decision" value="blocked" aria-label="Block the action ${escapeHtml(action.actionType)}">Block</button>
           </form>
         </div>`
-      : `<span class="no-action" aria-label="Aucune action manuelle nécessaire">—</span>`;
+      : `<span class="no-action" aria-label="No manual action needed">—</span>`;
 
   return `<tr>
       <td><time datetime="${escapeHtml(action.createdAt)}">${formattedTimestamp}</time></td>
@@ -67,27 +67,27 @@ function renderActionRow(action: ActionListItem): string {
 function renderAdvisorPanel(chat: AdvisorChatState | undefined): string {
   const transcript = chat
     ? `<div class="chat-transcript" aria-live="polite">
-        <div class="chat-message chat-user"><strong>Vous</strong><p>${escapeHtml(chat.question)}</p></div>
-        <div class="chat-message chat-advisor"><strong>Advisor</strong><p>${chat.answer ? escapeHtml(chat.answer) : "Ollama est indisponible pour le moment. Le moteur de règles continue de fonctionner normalement."}</p></div>
+        <div class="chat-message chat-user"><strong>You</strong><p>${escapeHtml(chat.question)}</p></div>
+        <div class="chat-message chat-advisor"><strong>Advisor</strong><p>${chat.answer ? escapeHtml(chat.answer) : "Ollama is unavailable right now. The rules engine keeps working normally."}</p></div>
       </div>`
-    : `<div class="chat-empty">Posez une question sur une décision, une règle active ou l’historique récent.<br><span>Exemple : « Pourquoi cette action est-elle bloquée ? »</span></div>`;
+    : `<div class="chat-empty">Ask about a decision, an active rule or the recent history.<br><span>Example: "Why was this action blocked?"</span></div>`;
 
   return `<section class="section advisor-section" aria-labelledby="advisor-heading">
         <div class="advisor-heading-row">
           <div>
             <h2 id="advisor-heading">Ask Advisor</h2>
-            <p class="section-intro">Centre de discussion local pour comprendre les décisions du moteur de règles.</p>
+            <p class="section-intro">Local chat to understand the rules engine decisions.</p>
           </div>
           <span class="advisor-status"><span class="status-dot"></span>Ollama · ${escapeHtml(getAdvisorModel())}</span>
         </div>
         ${transcript}
         <form class="advisor-form" method="post" action="/advisor/chat">
           <label for="advisor-question">Votre question
-            <input id="advisor-question" name="question" type="text" maxlength="1000" required autocomplete="off" placeholder="Écrivez votre question à Advisor…">
+            <input id="advisor-question" name="question" type="text" maxlength="1000" required autocomplete="off" placeholder="Ask the Advisor a question…">
           </label>
           <button class="button" type="submit">Envoyer</button>
         </form>
-        <p class="form-help">Advisor explique après la décision du moteur. Il ne modifie pas les règles et ne décide jamais à sa place.</p>
+        <p class="form-help">The Advisor explains after the engine decides. It never changes the rules and never decides in its place.</p>
       </section>`;
 }
 
@@ -97,15 +97,15 @@ export function renderActionsPage(
 ): string {
   const rows =
     actions.length === 0
-      ? `<tr><td class="empty-state" colspan="8">Aucune action enregistrée pour l'instant</td></tr>`
+      ? `<tr><td class="empty-state" colspan="8">No actions recorded yet</td></tr>`
       : actions.map(renderActionRow).join("");
 
   return `<!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Historique des actions évaluées par InGravity et centre de discussion Advisor.">
+    <meta name="description" content="History of the actions evaluated by InGravity and the Advisor chat.">
     <link rel="icon" href="data:,">
     <title>InGravity — Actions</title>
     <style>
@@ -181,26 +181,26 @@ export function renderActionsPage(
     <main>
       <header>
         <p class="eyebrow">InGravity</p>
-        <h1>Actions enregistrées</h1>
-        <p class="intro">Historique des décisions prises par le moteur de règles.</p>
-        <nav class="page-nav" aria-label="Navigation principale">
+        <h1>Recorded actions</h1>
+        <p class="intro">History of the decisions made by the rules engine.</p>
+        <nav class="page-nav" aria-label="Main navigation">
           <a href="/" aria-current="page">Actions</a>
-          <a href="/rules">Règles actives</a>
+          <a href="/rules">Active rules</a>
           <a href="/agents">Agents</a>
         </nav>
       </header>
-      <section class="table-shell" aria-label="Liste des actions">
+      <section class="table-shell" aria-label="List of actions">
         <table>
           <thead>
             <tr>
-              <th scope="col">Date et heure (UTC)</th>
-              <th scope="col">Type d'action</th>
+              <th scope="col">Date and time (UTC)</th>
+              <th scope="col">Action type</th>
               <th scope="col">Agent</th>
-              <th scope="col">Montant</th>
-              <th scope="col">Décision</th>
-              <th scope="col">Score de risque</th>
-              <th scope="col">Explication Advisor</th>
-              <th scope="col">Action</th>
+              <th scope="col">Amount</th>
+              <th scope="col">Decision</th>
+              <th scope="col">Risk score</th>
+              <th scope="col">Advisor explanation</th>
+              <th scope="col">Controls</th>
             </tr>
           </thead>
           <tbody>${rows}
