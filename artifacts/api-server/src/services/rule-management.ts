@@ -43,7 +43,7 @@ export function proposeDurableRuleChange(
     actionType: action.actionType,
     currentRule,
     proposedRule,
-    summary: `Augmenter max_amount de ${currentRule.max_amount} à ${action.amount} pour « ${action.actionType} » ; le seuil de blocage dur reste inchangé.`,
+    summary: `Raise max_amount from ${currentRule.max_amount} to ${action.amount} for "${action.actionType}"; the hard block threshold stays unchanged.`,
   };
 }
 
@@ -59,7 +59,7 @@ export function applyDurableRuleProposal(
     JSON.stringify(current) !== JSON.stringify(proposal.currentRule)
   ) {
     throw new Error(
-      "La règle a changé depuis la proposition ; demandez une nouvelle confirmation.",
+      "The rule changed since the proposal; ask for a new confirmation.",
     );
   }
 
@@ -85,7 +85,7 @@ export function addOrReplaceAmountRule(input: AmountRuleInput): ActionRule[] {
   if (existingRule?.block_at_or_above !== undefined) {
     if (existingRule.block_at_or_above <= input.maxAmount) {
       throw new Error(
-        `Le nouveau seuil doit rester inférieur au seuil de blocage dur existant (${existingRule.block_at_or_above}).`,
+        `The new threshold must stay below the existing hard block threshold (${existingRule.block_at_or_above}).`,
       );
     }
     replacement.block_at_or_above = existingRule.block_at_or_above;
