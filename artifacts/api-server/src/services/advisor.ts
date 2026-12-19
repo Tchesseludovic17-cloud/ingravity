@@ -80,6 +80,12 @@ export function shouldAdvise(decision: ActionEvaluation["decision"]): boolean {
   return decision === "blocked" || decision === "pending_approval";
 }
 
+// INGRAVITY_ADVISOR_LANGUAGE : langue des explications (par défaut English).
+function getAdvisorLanguage(): string {
+  const raw = process.env["INGRAVITY_ADVISOR_LANGUAGE"]?.trim();
+  return raw && /^\p{L}[\p{L} -]{1,29}$/u.test(raw) ? raw : "English";
+}
+
 export async function explainDecision(
   action: ActionInput,
   rule: ActionRule | undefined,
@@ -90,15 +96,15 @@ export async function explainDecision(
   }
 
   const prompt = [
-    "Tu es l'Advisor d'InGravity.",
-    "Le moteur de règles a déjà pris la décision ci-dessous. Tu ne dois jamais la modifier, la contester ni en proposer une autre.",
-    "Explique en français, en deux phrases maximum, quelle règle précise s'applique et pourquoi l'action est bloquée ou mise en attente.",
-    "Ne donne que l'explication destinée à l'utilisateur, sans titre, sans JSON et sans mentionner Ollama.",
-    `Décision du moteur : ${evaluation.decision}`,
-    `Score de risque : ${evaluation.riskScore}/100`,
-    `Motif déterministe du moteur : ${evaluation.reason}`,
-    `Règle appliquée : ${compactJson(rule ?? null)}`,
-    `Action proposée : ${compactJson(action)}`,
+    "You are the InGravity Advisor.",
+    "The rules engine has already made the decision below. Never change it, contest it or suggest another one.",
+    `Explain in ${getAdvisorLanguage()}, in two sentences at most, which exact rule applies and why the action is blocked or on hold.`,
+    "Give only the explanation meant for the user, with no title, no JSON, and without mentioning Ollama.",
+    `Engine decision: ${evaluation.decision}`,
+    `Risk score: ${evaluation.riskScore}/100`,
+    `Deterministic reason from the engine: ${evaluation.reason}`,
+    `Rule applied: ${compactJson(rule ?? null)}`,
+    `Proposed action: ${compactJson(action)}`,
   ].join("\n\n");
 
   return askOllama(prompt);
@@ -110,13 +116,13 @@ export async function askAdvisor(
   rules: ActionRule[],
 ): Promise<string | undefined> {
   const prompt = [
-    "Tu es Advisor, le centre de discussion d'InGravity.",
-    "Tu aides à comprendre les décisions de sécurité, les règles actives et l'historique.",
-    "Tu ne prends jamais de décision à la place du moteur, tu ne modifies jamais rules.json et tu ne prétends jamais avoir exécuté une action.",
-    "Réponds en français, de manière concise, précise et professionnelle. Si la question demande d'autoriser ou de bloquer une action, rappelle que seul le moteur de règles peut décider.",
-    `Question de l'utilisateur : ${question}`,
-    `Règles actives : ${compactJson(rules)}`,
-    `Historique récent : ${compactJson(actions.slice(0, 20))}`,
+    "You are the Advisor, the InGravity discussion assistant.",
+    "You help people understand security decisions, the active rules and the history.",
+    "You never make a decision in place of the engine, you never edit rules.json and you never claim to have executed an action.",
+    `Answer in ${getAdvisorLanguage()}, concisely, precisely and professionally. If the question asks you to allow or block an action, remind the user that only the rules engine can decide.`,
+    `User question: ${question}`,
+    `Active rules: ${compactJson(rules)}`,
+    `Recent history: ${compactJson(actions.slice(0, 20))}`,
   ].join("\n\n");
 
   return askOllama(prompt);
