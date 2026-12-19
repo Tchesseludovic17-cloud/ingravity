@@ -9,7 +9,7 @@ const router: IRouter = Router();
 
 function page(message?: string): string {
   const notice = message ? `<p style="color:#b42318">${message}</p>` : "";
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>InGravity — Connexion</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:64px auto;padding:0 20px;color:#172033;background:#f5f7fb}section{padding:24px;border:1px solid #d9e1ed;border-radius:12px;background:#fff}input{width:100%;box-sizing:border-box;padding:10px;margin:12px 0;border:1px solid #c5cfdd;border-radius:7px;font-size:16px}button{border:0;border-radius:7px;padding:10px 14px;background:#3157c8;color:#fff;font-weight:700;cursor:pointer}</style></head><body><section><h1>Connexion</h1><p>Saisis la clé API pour approuver, bloquer ou modifier des règles depuis le tableau de bord.</p>${notice}<form method="post" action="/login"><input type="password" name="api_key" autocomplete="current-password" placeholder="Clé API" required><button type="submit">Se connecter</button></form><p><a href="/">Retour au tableau de bord</a></p></section></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>InGravity — Sign in</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:64px auto;padding:0 20px;color:#172033;background:#f5f7fb}section{padding:24px;border:1px solid #d9e1ed;border-radius:12px;background:#fff}input{width:100%;box-sizing:border-box;padding:10px;margin:12px 0;border:1px solid #c5cfdd;border-radius:7px;font-size:16px}button{border:0;border-radius:7px;padding:10px 14px;background:#3157c8;color:#fff;font-weight:700;cursor:pointer}</style></head><body><section><h1>Sign in</h1><p>Enter the API key to approve, block or edit rules from the dashboard.</p>${notice}<form method="post" action="/login"><input type="password" name="api_key" autocomplete="current-password" placeholder="API key" required><button type="submit">Sign in</button></form><p><a href="/">Back to the dashboard</a></p></section></body></html>`;
 }
 
 router.get("/login", (_req, res): void => {
@@ -24,7 +24,7 @@ router.post("/login", (req, res): void => {
       : undefined;
 
   if (!hasValidApiKey(candidate)) {
-    res.status(401).set("Cache-Control", "no-store").type("html").send(page("Clé API incorrecte."));
+    res.status(401).set("Cache-Control", "no-store").type("html").send(page("Incorrect API key."));
     return;
   }
 
