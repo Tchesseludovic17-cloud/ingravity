@@ -1,3 +1,4 @@
+import { logger } from "../lib/logger";
 import { findRule } from "../config/rules";
 import {
   evaluateAction,
@@ -23,14 +24,21 @@ import { explainDecision, shouldAdvise } from "./advisor";
 type UnknownActionDecision = "approved" | "pending_approval" | "blocked";
 
 // INGRAVITY_UNKNOWN_ACTION_DECISION : que faire d'un type d'action sans règle.
-// Par défaut « approved » (comportement historique). Une valeur invalide
-// empêche le démarrage plutôt que d'ouvrir silencieusement le contrôle.
+// Par défaut « pending_approval » (refus par défaut : un humain tranche).
+// « approved » doit être demandé explicitement. Une valeur invalide empêche le
+// démarrage plutôt que d'ouvrir silencieusement le contrôle.
 function readUnknownActionDecision(): UnknownActionDecision {
   const raw = process.env["INGRAVITY_UNKNOWN_ACTION_DECISION"]?.trim();
-  if (!raw || raw === "approved") return "approved";
-  if (raw === "pending_approval" || raw === "blocked") return raw;
+  if (!raw || raw === "pending_approval") return "pending_approval";
+  if (raw === "blocked") return "blocked";
+  if (raw === "approved") {
+    logger.warn(
+      "INGRAVITY_UNKNOWN_ACTION_DECISION=approved: actions without a rule are approved automatically.",
+    );
+    return "approved";
+  }
   throw new Error(
-    `INGRAVITY_UNKNOWN_ACTION_DECISION invalide : « ${raw} » (valeurs : approved, pending_approval, blocked).`,
+    `INGRAVITY_UNKNOWN_ACTION_DECISION is invalid: "${raw}" (allowed: approved, pending_approval, blocked).`,
   );
 }
 
@@ -45,7 +53,7 @@ function readAdvisorWaitMs(): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0) {
     throw new Error(
-      `INGRAVITY_ADVISOR_WAIT_MS invalide : « ${raw} » (nombre de millisecondes, 0 ou plus).`,
+      `INGRAVITY_ADVISOR_WAIT_MS is invalid: "${raw}" (a number of milliseconds, 0 or more).`,
     );
   }
   return Math.min(value, 10_000);
@@ -60,7 +68,7 @@ function readNonNegativeInt(name: string, fallback: number): number {
   if (!raw) return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0) {
-    throw new Error(`${name} invalide : « ${raw} » (entier, 0 ou plus).`);
+    throw new Error(`${name} is invalid: "${raw}" (an integer, 0 or more).`);
   }
   return value;
 }
@@ -132,14 +140,18 @@ export async function evaluateAndRecordAction(
   }
 
   const rule = findRule(action.actionType);
-  const evaluation: ActionEvaluation =
-    !rule && unknownActionDecision !== "approved"
-      ? {
-          decision: unknownActionDecision,
-          reason: `Aucune règle pour le type d’action « ${action.actionType} » ; décision appliquée : ${unknownActionDecision}.`,
-          riskScore: unknownActionDecision === "blocked" ? 100 : 50,
-        }
-      : evaluateAction(action, rule);
+  const evaluation: ActionEvaluation = rule
+    ? evaluateAction(action, rule)
+    : {
+        decision: unknownActionDecision,
+        reason: `No rule for the action type "${action.actionType}"; decision applied: ${unknownActionDecision}.`,
+        riskScore:
+          unknownActionDecision === "blocked"
+            ? 100
+            : unknownActionDecision === "approved"
+              ? 0
+              : 50,
+      };
   // Les règles ont été évaluées sur les données brutes. Tout ce qui sort
   // d'ici (base de données, Advisor) est masqué : secrets, cartes, e-mails.
   const safeAction = maskAction(action);
