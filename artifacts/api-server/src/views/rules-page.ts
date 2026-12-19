@@ -1,7 +1,7 @@
 import type { Decision, ActionRule } from "../domain/check-action";
 import type { RuleTemplate } from "../config/templates";
 
-const numberFormatter = new Intl.NumberFormat("fr-FR", {
+const numberFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
@@ -17,23 +17,23 @@ function escapeHtml(value: string): string {
 function formatThreshold(rule: ActionRule): string {
   const conditions: string[] = [];
   if (rule.max_amount !== undefined) {
-    conditions.push(`Montant ≤ ${numberFormatter.format(rule.max_amount)}`);
+    conditions.push(`Amount ≤ ${numberFormatter.format(rule.max_amount)}`);
   }
   if (rule.max_sends !== undefined) {
-    conditions.push(`${numberFormatter.format(rule.max_sends)} envois maximum`);
+    conditions.push(`${numberFormatter.format(rule.max_sends)} sends maximum`);
   }
   if (rule.sensitive_keywords?.length) {
     conditions.push(
-      `Mots sensibles : ${rule.sensitive_keywords.map(escapeHtml).join(", ")}`,
+      `Sensitive keywords: ${rule.sensitive_keywords.map(escapeHtml).join(", ")}`,
     );
   }
   if (rule.block_at_or_above !== undefined) {
     conditions.push(
-      `Blocage dur dès ${numberFormatter.format(rule.block_at_or_above)}`,
+      `Hard block from ${numberFormatter.format(rule.block_at_or_above)}`,
     );
   }
   if (conditions.length === 0 && rule.action_if_matched) {
-    conditions.push("Règle appliquée à chaque action de ce type");
+    conditions.push("Applies to every action of this type");
   }
   return conditions.join("<br>") || "—";
 }
@@ -58,7 +58,7 @@ function renderTemplate(template: RuleTemplate): string {
       <p>${escapeHtml(template.description)}</p>
     </div>
     <form method="post" action="/rules/templates/${encodeURIComponent(template.id)}/activate">
-      <button class="button button-secondary" type="submit">Activer</button>
+      <button class="button button-secondary" type="submit">Activate</button>
     </form>
   </article>`;
 }
@@ -70,17 +70,17 @@ export function renderRulesPage(
 ): string {
   const rows =
     rules.length === 0
-      ? `<tr><td class="empty-state" colspan="3">Aucune règle active. Les actions sans règle sont approuvées par défaut.</td></tr>`
+      ? `<tr><td class="empty-state" colspan="3">No active rules. Actions without a rule are approved by default.</td></tr>`
       : rules.map(renderRuleRow).join("");
 
   return `<!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Consulter et modifier les règles actives d’InGravity.">
+    <meta name="description" content="View and edit the active InGravity rules.">
     <link rel="icon" href="data:,">
-    <title>InGravity — Règles actives</title>
+    <title>InGravity — Active rules</title>
     <style>
       :root {
         color-scheme: light;
@@ -142,51 +142,51 @@ export function renderRulesPage(
     <main>
       <header>
         <p class="eyebrow">InGravity</p>
-        <h1>Règles actives</h1>
-        <p class="intro">Consultez ou modifiez les règles qui contrôlent les décisions du moteur.</p>
-        <nav class="page-nav" aria-label="Navigation principale">
+        <h1>Active rules</h1>
+        <p class="intro">View or edit the rules that control the engine decisions.</p>
+        <nav class="page-nav" aria-label="Main navigation">
           <a href="/">Actions</a>
-          <a href="/rules" aria-current="page">Règles actives</a>
+          <a href="/rules" aria-current="page">Active rules</a>
           <a href="/agents">Agents</a>
         </nav>
       </header>
       ${message ? `<p class="notice" role="status">${escapeHtml(message)}</p>` : ""}
       <section class="section" aria-labelledby="active-rules-heading">
-        <h2 id="active-rules-heading">Règles appliquées</h2>
-        <p class="section-intro">Ces règles sont enregistrées dans <code>rules.json</code> et utilisées immédiatement par l’API.</p>
+        <h2 id="active-rules-heading">Rules in force</h2>
+        <p class="section-intro">These rules are stored in <code>rules.json</code> and used by the API immediately.</p>
         <div class="table-shell">
           <table>
-            <thead><tr><th scope="col">Type d’action</th><th scope="col">Seuils</th><th scope="col">Action si dépassé</th></tr></thead>
+            <thead><tr><th scope="col">Action type</th><th scope="col">Thresholds</th><th scope="col">Action if exceeded</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
       </section>
       <section class="section" aria-labelledby="add-rule-heading">
-        <h2 id="add-rule-heading">Ajouter ou remplacer une règle</h2>
-        <p class="section-intro">Définissez un seuil de montant et la décision à prendre lorsqu’il est dépassé.</p>
+        <h2 id="add-rule-heading">Add or replace a rule</h2>
+        <p class="section-intro">Set an amount threshold and the decision to take when it is exceeded.</p>
         <form class="rule-form" method="post" action="/rules">
-          <label for="action_type">Type d’action
-            <input id="action_type" name="action_type" type="text" maxlength="100" required autocomplete="off" placeholder="ex. refund">
+          <label for="action_type">Action type
+            <input id="action_type" name="action_type" type="text" maxlength="100" required autocomplete="off" placeholder="e.g. refund">
           </label>
-          <label for="max_amount">Seuil de montant
-            <input id="max_amount" name="max_amount" type="number" min="0" step="any" required placeholder="ex. 500">
+          <label for="max_amount">Amount threshold
+            <input id="max_amount" name="max_amount" type="number" min="0" step="any" required placeholder="e.g. 500">
           </label>
-          <label for="action_if_exceeded">Action si dépassé
+          <label for="action_if_exceeded">Action if exceeded
             <select id="action_if_exceeded" name="action_if_exceeded" required>
               <option value="pending_approval">pending_approval</option>
               <option value="blocked">blocked</option>
               <option value="approved">approved</option>
             </select>
           </label>
-          <button class="button" type="submit">Enregistrer</button>
+          <button class="button" type="submit">Save</button>
         </form>
-        <p class="form-help">Si ce type d’action existe déjà, sa règle sera remplacée. Son éventuel seuil de blocage dur est conservé.</p>
+        <p class="form-help">If this action type already exists, its rule is replaced. Any existing hard block threshold is kept.</p>
       </section>
       <section class="section" aria-labelledby="templates-heading">
-        <h2 id="templates-heading">Modèles préconfigurés</h2>
-        <p class="section-intro">Activez un modèle pour remplacer les règles actuellement affichées.</p>
+        <h2 id="templates-heading">Preconfigured templates</h2>
+        <p class="section-intro">Activate a template to replace the rules currently shown.</p>
         <div class="template-list">${templates.map(renderTemplate).join("")}</div>
-        <p class="warning">Attention : l’activation d’un modèle remplace toutes les règles actives.</p>
+        <p class="warning">Warning: activating a template replaces all active rules.</p>
       </section>
     </main>
   </body>
