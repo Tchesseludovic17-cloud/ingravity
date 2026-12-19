@@ -16,7 +16,7 @@ export async function checkActionHandler(
   res: Response,
 ): Promise<void> {
   if (!isRecord(req.body)) {
-    respondWithValidationError(res, "Le corps de la requête doit être un objet JSON.");
+    respondWithValidationError(res, "The request body must be a JSON object.");
     return;
   }
 
@@ -24,7 +24,7 @@ export async function checkActionHandler(
   if (typeof action_type !== "string" || action_type.trim().length === 0) {
     respondWithValidationError(
       res,
-      "Le champ action_type doit être une chaîne de caractères non vide.",
+      "The action_type field must be a non-empty string.",
     );
     return;
   }
@@ -35,7 +35,7 @@ export async function checkActionHandler(
   ) {
     respondWithValidationError(
       res,
-      "Le champ amount doit être un nombre positif ou nul lorsqu’il est fourni.",
+      "The amount field must be zero or a positive number when provided.",
     );
     return;
   }
@@ -43,7 +43,7 @@ export async function checkActionHandler(
   if (!isRecord(metadata)) {
     respondWithValidationError(
       res,
-      "Le champ metadata doit être un objet JSON.",
+      "The metadata field must be a JSON object.",
     );
     return;
   }
