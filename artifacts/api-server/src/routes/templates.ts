@@ -17,7 +17,7 @@ router.post(
       ? req.params.id[0]
       : req.params.id;
     if (!templateId) {
-      res.status(404).json({ error: "Modèle de règles introuvable." });
+      res.status(404).json({ error: "Rule template not found." });
       return;
     }
 
@@ -26,18 +26,18 @@ router.post(
       template = activateRuleTemplate(templateId);
     } catch {
       res.status(500).json({
-        error: "Impossible d’enregistrer les règles du modèle.",
+        error: "Could not save the template rules.",
       });
       return;
     }
 
     if (!template) {
-      res.status(404).json({ error: "Modèle de règles introuvable." });
+      res.status(404).json({ error: "Rule template not found." });
       return;
     }
 
     res.json({
-      message: `Le modèle « ${template.name} » est activé.`,
+      message: `The template "${template.name}" is now active.`,
       template_id: template.id,
       rules: template.rules,
     });
