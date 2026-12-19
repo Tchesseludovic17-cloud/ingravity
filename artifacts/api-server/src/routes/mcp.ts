@@ -33,13 +33,13 @@ function createMcpServer(principal: Principal): McpServer {
   server.registerTool(
     "ingravity_check_action",
     {
-      title: "Évaluer une action InGravity",
+      title: "Evaluate an InGravity action",
       description:
-        "Évalue une action avec le moteur de règles InGravity. Le résultat est enregistré et contient approved, blocked ou pending_approval. Advisor explique après la décision sans jamais l’influencer.",
+        "Evaluates an action with the InGravity rules engine. The result is recorded and is one of approved, blocked or pending_approval. The Advisor explains after the decision and never influences it.",
       inputSchema: {
         action_type: z.string().min(1).describe("Type d’action, par exemple payment ou deployment"),
         amount: z.number().min(0).optional().describe("Montant positif ou nul, si applicable"),
-        metadata: z.record(z.string(), z.unknown()).describe("Métadonnées JSON de l’action"),
+        metadata: z.record(z.string(), z.unknown()).describe("JSON metadata of the action"),
       },
     },
     async ({ action_type, amount, metadata }) => {
@@ -70,7 +70,7 @@ function createMcpServer(principal: Principal): McpServer {
       "ingravity_list_actions",
       {
         title: "Consulter l’historique InGravity",
-        description: "Retourne les dernières actions évaluées et leurs décisions.",
+        description: "Returns the most recently evaluated actions and their decisions.",
       },
       async () => {
         const actions = listActions();
@@ -86,8 +86,8 @@ function createMcpServer(principal: Principal): McpServer {
   server.registerTool(
     "ingravity_get_rules",
     {
-      title: "Consulter les règles InGravity",
-      description: "Retourne les règles actives utilisées par le moteur de décision.",
+      title: "View the InGravity rules",
+      description: "Returns the active rules used by the decision engine.",
     },
     async () => {
       const rules = getActiveRules();
@@ -122,7 +122,7 @@ router.post("/mcp", (req, res) => {
     if (!res.headersSent) {
       res.status(500).json({
         error: "MCP gateway error",
-        message: error instanceof Error ? error.message : "Erreur MCP inconnue.",
+        message: error instanceof Error ? error.message : "Unknown MCP error.",
       });
     }
   });
@@ -131,7 +131,7 @@ router.post("/mcp", (req, res) => {
 router.get("/mcp", (_req, res) => {
   res.status(405).set("Allow", "POST").json({
     error: "Method Not Allowed",
-    message: "Utilisez POST /mcp avec un client MCP Streamable HTTP.",
+    message: "Use POST /mcp with a Streamable HTTP MCP client.",
   });
 });
 
