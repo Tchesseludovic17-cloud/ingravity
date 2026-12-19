@@ -1,4 +1,4 @@
-  export type Decision = "approved" | "blocked" | "pending_approval";
+   export type Decision = "approved" | "blocked" | "pending_approval";
 
 export interface ActionInput {
   actionType: string;
@@ -35,9 +35,9 @@ export function evaluateAction(
 ): ActionEvaluation {
   if (!rule) {
     return {
-      decision: "approved",
-      reason: `No rule matches the action "${action.actionType}"; approved by default.`,
-      riskScore: 0,
+      decision: "pending_approval",
+      reason: `No rule matches the action "${action.actionType}"; human approval required by default.`,
+      riskScore: 50,
     };
   }
 
