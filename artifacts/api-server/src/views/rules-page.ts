@@ -70,7 +70,7 @@ export function renderRulesPage(
 ): string {
   const rows =
     rules.length === 0
-      ? `<tr><td class="empty-state" colspan="3">No active rules. Actions without a rule are approved by default.</td></tr>`
+      ? `<tr><td class="empty-state" colspan="3">No active rules. Actions without a rule are sent for human approval by default.</td></tr>`
       : rules.map(renderRuleRow).join("");
 
   return `<!doctype html>
@@ -175,7 +175,6 @@ export function renderRulesPage(
             <select id="action_if_exceeded" name="action_if_exceeded" required>
               <option value="pending_approval">pending_approval</option>
               <option value="blocked">blocked</option>
-              <option value="approved">approved</option>
             </select>
           </label>
           <button class="button" type="submit">Save</button>
