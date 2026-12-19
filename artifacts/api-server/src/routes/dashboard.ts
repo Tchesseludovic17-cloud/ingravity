@@ -41,7 +41,7 @@ router.post("/advisor/chat", requireApiKey, async (req, res): Promise<void> => {
       : "";
 
   if (question.length === 0 || question.length > 1_000) {
-    res.status(400).type("text").send("La question Advisor doit contenir entre 1 et 1000 caractères.");
+    res.status(400).type("text").send("The Advisor question must be between 1 and 1000 characters.");
     return;
   }
 
@@ -57,9 +57,9 @@ router.get("/rules", (req, res): void => {
   const notice = req.query["notice"];
   const message =
     notice === "rule-saved"
-      ? "La règle a été enregistrée."
+      ? "The rule has been saved."
       : notice === "template-activated"
-        ? "Le modèle a été activé et remplace les règles précédentes."
+        ? "The template has been activated and replaces the previous rules."
         : undefined;
 
   res
@@ -91,11 +91,10 @@ router.post("/rules", requireApiKey, (req, res): void => {
     actionType.length > 100 ||
     !Number.isFinite(amount) ||
     amount < 0 ||
-    (actionIfExceeded !== "approved" &&
-      actionIfExceeded !== "blocked" &&
+    (actionIfExceeded !== "blocked" &&
       actionIfExceeded !== "pending_approval")
   ) {
-    res.status(400).type("text").send("Type d’action, seuil ou décision invalide.");
+    res.status(400).type("text").send("Invalid action type, threshold or decision.");
     return;
   }
 
@@ -105,7 +104,7 @@ router.post("/rules", requireApiKey, (req, res): void => {
     res
       .status(400)
       .type("text")
-      .send(error instanceof Error ? error.message : "Impossible d’enregistrer cette règle.");
+      .send(error instanceof Error ? error.message : "Could not save this rule.");
     return;
   }
 
@@ -115,18 +114,18 @@ router.post("/rules", requireApiKey, (req, res): void => {
 router.post("/rules/templates/:id/activate", requireApiKey, (req, res): void => {
   const templateId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   if (!templateId) {
-    res.status(404).type("text").send("Modèle de règles introuvable.");
+    res.status(404).type("text").send("Rule template not found.");
     return;
   }
 
   try {
     const template = activateRuleTemplate(templateId);
     if (!template) {
-      res.status(404).type("text").send("Modèle de règles introuvable.");
+      res.status(404).type("text").send("Rule template not found.");
       return;
     }
   } catch {
-    res.status(500).type("text").send("Impossible d’enregistrer les règles du modèle.");
+    res.status(500).type("text").send("Could not save the template rules.");
     return;
   }
 
@@ -137,20 +136,20 @@ router.post("/actions/:id/decision", requireApiKey, (req, res): void => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const id = Number(rawId);
   if (!rawId || !Number.isSafeInteger(id) || id <= 0) {
-    res.status(400).type("text").send("Identifiant d’action invalide.");
+    res.status(400).type("text").send("Invalid action id.");
     return;
   }
 
   const body: unknown = req.body;
   const requestedDecision = isRecord(body) ? body["decision"] : undefined;
   if (requestedDecision !== "approved" && requestedDecision !== "blocked") {
-    res.status(400).type("text").send("Décision manuelle invalide.");
+    res.status(400).type("text").send("Invalid manual decision.");
     return;
   }
 
   const action = getAction(id);
   if (!action || action.decision !== "pending_approval") {
-    res.status(409).type("text").send("Cette action n’existe pas ou a déjà été tranchée.");
+    res.status(409).type("text").send("This action does not exist or has already been decided.");
     return;
   }
 
@@ -166,7 +165,7 @@ router.post("/actions/:id/decision", requireApiKey, (req, res): void => {
   if (requestedDecision === "approved" && approvalScope === "durable") {
     const proposal = proposeDurableRuleChange(action);
     if (!proposal) {
-      res.status(400).type("text").send("Aucune proposition durable n’est possible pour cette action.");
+      res.status(400).type("text").send("No durable proposal is possible for this action.");
       return;
     }
 
@@ -179,7 +178,7 @@ router.post("/actions/:id/decision", requireApiKey, (req, res): void => {
     try {
       applyDurableRuleProposal(proposal);
     } catch (error) {
-      res.status(409).type("text").send(error instanceof Error ? error.message : "La règle n’a pas été modifiée.");
+      res.status(409).type("text").send(error instanceof Error ? error.message : "The rule was not changed.");
       return;
     }
   }
@@ -187,7 +186,7 @@ router.post("/actions/:id/decision", requireApiKey, (req, res): void => {
   const decision: ManualActionDecision = requestedDecision;
   const updated = updatePendingActionDecision(id, decision);
   if (!updated) {
-    res.status(409).type("text").send("Cette action n’existe pas ou a déjà été tranchée.");
+    res.status(409).type("text").send("This action does not exist or has already been decided.");
     return;
   }
 
