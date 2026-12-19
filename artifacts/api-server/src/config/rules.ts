@@ -19,6 +19,12 @@ function isDecision(value: unknown): value is Decision {
   );
 }
 
+// Un dépassement de seuil ne peut jamais produire « approved » : il faut au
+// moins une validation humaine ou un blocage.
+function isEnforcingDecision(value: unknown): value is Decision {
+  return value === "blocked" || value === "pending_approval";
+}
+
 function parseRule(value: unknown, index: number): ActionRule {
   if (!isRecord(value)) {
     throw new Error(`Rule number ${index + 1} must be a JSON object.`);
@@ -80,9 +86,9 @@ function parseRule(value: unknown, index: number): ActionRule {
     );
   }
   if (hasAmountThreshold || hasSendThreshold || sensitive_keywords !== undefined) {
-    if (!isDecision(action_if_exceeded)) {
+    if (!isEnforcingDecision(action_if_exceeded)) {
       throw new Error(
-        `Rule "${action_type}" must set action_if_exceeded to approved, blocked or pending_approval.`,
+        `Rule "${action_type}" must set action_if_exceeded to pending_approval or blocked: a threshold cannot approve an action.`,
       );
     }
   } else if (!isDecision(action_if_matched)) {
@@ -105,7 +111,7 @@ function parseRule(value: unknown, index: number): ActionRule {
   return {
     action_type: action_type.trim(),
     ...(typeof max_amount === "number" ? { max_amount } : {}),
-    ...(isDecision(action_if_exceeded) ? { action_if_exceeded } : {}),
+    ...(isEnforcingDecision(action_if_exceeded) ? { action_if_exceeded } : {}),
     ...(typeof block_at_or_above === "number" ? { block_at_or_above } : {}),
     ...(typeof max_sends === "number" ? { max_sends } : {}),
     ...(typeof send_count_field === "string"
