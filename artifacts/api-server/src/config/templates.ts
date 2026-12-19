@@ -27,19 +27,19 @@ function loadTemplates(): RuleTemplate[] {
     parsed = JSON.parse(readFileSync(templatesPath, "utf8")) as unknown;
   } catch (error) {
     throw new Error(
-      `Impossible de lire le fichier de modèles ${templatesPath}. Vérifiez qu’il existe et que son contenu est un JSON valide.`,
+      `Cannot read the templates file ${templatesPath}. Check that it exists and contains valid JSON.`,
       { cause: error },
     );
   }
 
   if (!Array.isArray(parsed)) {
-    throw new Error("Le fichier de modèles doit contenir une liste JSON.");
+    throw new Error("The templates file must contain a JSON list.");
   }
 
   const ids = new Set<string>();
   return parsed.map((value, index) => {
     if (!isRecord(value)) {
-      throw new Error(`Le modèle numéro ${index + 1} doit être un objet JSON.`);
+      throw new Error(`Template number ${index + 1} must be a JSON object.`);
     }
 
     const { id, name, description, rules } = value;
@@ -52,11 +52,11 @@ function loadTemplates(): RuleTemplate[] {
       description.trim().length === 0
     ) {
       throw new Error(
-        `Le modèle numéro ${index + 1} doit définir id, name et description.`,
+        `Template number ${index + 1} must define id, name and description.`,
       );
     }
     if (ids.has(id)) {
-      throw new Error(`L’identifiant de modèle « ${id} » est utilisé plusieurs fois.`);
+      throw new Error(`The template id "${id}" is used more than once.`);
     }
     ids.add(id);
 
