@@ -6,6 +6,7 @@ import { getActiveRules } from "../config/rules";
 import { listActions } from "../repositories/action-repository";
 import { resolvePrincipal, type Principal } from "../middlewares/api-key";
 import { evaluateAndRecordAction } from "../services/action-evaluation";
+import { toResponseBody } from "./check-action";
 
 const router = Router();
 
@@ -51,12 +52,7 @@ function createMcpServer(principal: Principal): McpServer {
         },
         principal,
       );
-      const result = {
-        decision: evaluation.decision,
-        reason: evaluation.reason,
-        risk_score: evaluation.riskScore,
-        ...(evaluation.explanation ? { explanation: evaluation.explanation } : {}),
-      };
+      const result = toResponseBody(evaluation);
 
       return {
         content: [{ type: "text", text: JSON.stringify(result) }],
