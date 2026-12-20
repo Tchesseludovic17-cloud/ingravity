@@ -2,9 +2,12 @@ import { Router, type IRouter } from "express";
 import {
   getAction,
   listActions,
-  updatePendingActionDecision,
   type ManualActionDecision,
 } from "../repositories/action-repository";
+import {
+  decideManually,
+  expireDueApprovals,
+} from "../repositories/approval-repository";
 import { getActiveRules } from "../config/rules";
 import { ruleTemplates } from "../config/templates";
 import {
@@ -26,6 +29,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 router.get("/", (_req, res): void => {
+  expireDueApprovals();
   res
     .status(200)
     .set("Cache-Control", "no-store")
@@ -147,6 +151,7 @@ router.post("/actions/:id/decision", requireApiKey, (req, res): void => {
     return;
   }
 
+  expireDueApprovals();
   const action = getAction(id);
   if (!action || action.decision !== "pending_approval") {
     res.status(409).type("text").send("This action does not exist or has already been decided.");
@@ -184,7 +189,7 @@ router.post("/actions/:id/decision", requireApiKey, (req, res): void => {
   }
 
   const decision: ManualActionDecision = requestedDecision;
-  const updated = updatePendingActionDecision(id, decision);
+  const updated = decideManually(id, decision, "admin (dashboard)").ok;
   if (!updated) {
     res.status(409).type("text").send("This action does not exist or has already been decided.");
     return;
