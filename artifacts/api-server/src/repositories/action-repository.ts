@@ -1,60 +1,264 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { canonicalJson, hashesEqual, requestHash } from "../src/domain/request-hash.ts";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { getArtifactDirectory } from "../lib/paths";
+import type {
+  ActionEvaluation,
+  ActionInput,
+  Decision,
+} from "../domain/check-action";
 
-const key = Buffer.from("k".repeat(32));
-const base = { identity: "agt_1", actionType: "payment", amount: 5000, metadata: { to: "acme", note: "x" } };
+export interface StoredAction extends ActionInput, ActionEvaluation {
+  id?: number;
+  createdAt: string;
+}
 
-test("l'ordre des champs ne change pas l'empreinte", () => {
-  const a = requestHash(key, base);
-  const b = requestHash(key, { ...base, metadata: { note: "x", to: "acme" } });
-  assert.equal(a, b);
-  assert.match(a, /^[0-9a-f]{64}$/u);
-});
+export interface ActionListItem {
+  id: number;
+  actionType: string;
+  amount?: number;
+  decision: Decision;
+  riskScore: number;
+  explanation?: string;
+  createdAt: string;
+  agentName?: string;
+}
 
-test("toute différence de valeur change l'empreinte", () => {
-  const ref = requestHash(key, base);
-  assert.notEqual(ref, requestHash(key, { ...base, amount: 5001 }));
-  assert.notEqual(ref, requestHash(key, { ...base, actionType: "Payment" }));
-  assert.notEqual(ref, requestHash(key, { ...base, metadata: { to: "acme", note: "x", extra: 1 } }));
-  assert.notEqual(ref, requestHash(key, { ...base, metadata: { to: "acme2", note: "x" } }));
-  assert.notEqual(ref, requestHash(key, { ...base, identity: "agt_2" }));
-  assert.notEqual(ref, requestHash(key, { ...base, identity: null }));
-  const { amount: _omit, ...withoutAmount } = base;
-  assert.notEqual(ref, requestHash(key, withoutAmount));
-});
+export type ManualActionDecision = Extract<Decision, "approved" | "blocked">;
 
-test("types distincts : 5 et \"5\", true et \"true\" ne se confondent pas", () => {
-  const h = (value: unknown) => requestHash(key, { ...base, metadata: { v: value } });
-  assert.notEqual(h(5), h("5"));
-  assert.notEqual(h(true), h("true"));
-  assert.notEqual(h(null), h("null"));
-});
+const configuredDatabasePath = process.env["INGRAVITY_DATABASE_PATH"];
+const databasePath = configuredDatabasePath
+  ? path.resolve(process.cwd(), configuredDatabasePath)
+  : path.join(getArtifactDirectory(), "data", "ingravity.sqlite");
 
-test("l'ordre d'un tableau compte, pas celui des clés d'objets imbriqués", () => {
-  const h = (value: unknown) => requestHash(key, { ...base, metadata: { v: value } });
-  assert.notEqual(h([1, 2]), h([2, 1]));
-  assert.equal(h({ a: 1, b: { c: 2, d: 3 } }), h({ b: { d: 3, c: 2 }, a: 1 }));
-});
+mkdirSync(path.dirname(databasePath), { recursive: true });
 
-test("une autre clé secrète donne une autre empreinte", () => {
-  assert.notEqual(requestHash(key, base), requestHash(Buffer.from("z".repeat(32)), base));
-});
+export const database = new DatabaseSync(databasePath);
+// Keep schema setup as separate statements: node:sqlite can report the result
+// of journal_mode as a row, which made multi-statement initialization brittle
+// across Node versions.
+database.exec("PRAGMA busy_timeout = 5000");
+database.exec("PRAGMA journal_mode = WAL");
+database.exec("PRAGMA synchronous = NORMAL");
+database.exec(`
+  CREATE TABLE IF NOT EXISTS actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action_type TEXT NOT NULL,
+    amount REAL,
+    metadata_json TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    risk_score INTEGER NOT NULL CHECK (risk_score BETWEEN 0 AND 100),
+    created_at TEXT NOT NULL
+  )
+`);
 
-test("valeurs non sérialisables refusées", () => {
-  assert.throws(() => canonicalJson({ v: Number.NaN }));
-  assert.throws(() => canonicalJson({ v: () => 1 }));
-  assert.throws(() => canonicalJson({ v: 10n }));
-});
+const columns = database
+  .prepare("PRAGMA table_info(actions)")
+  .all()
+  .map((row) => String(row["name"]));
+if (!columns.includes("explanation")) {
+  database.exec("ALTER TABLE actions ADD COLUMN explanation TEXT");
+}
+if (!columns.includes("agent_id")) {
+  database.exec("ALTER TABLE actions ADD COLUMN agent_id TEXT");
+}
+if (!columns.includes("agent_name")) {
+  database.exec("ALTER TABLE actions ADD COLUMN agent_name TEXT");
+}
 
-test("unicode et caractères spéciaux stables", () => {
-  const a = requestHash(key, { ...base, metadata: { to: "Café ☕ \"q\" \\ \n" } });
-  const b = requestHash(key, { ...base, metadata: { to: "Café ☕ \"q\" \\ \n" } });
-  assert.equal(a, b);
-});
+const insertAction = database.prepare(`
+  INSERT INTO actions (
+    action_type,
+    amount,
+    metadata_json,
+    decision,
+    reason,
+    risk_score,
+    explanation,
+    created_at,
+    agent_id,
+    agent_name
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`);
 
-test("hashesEqual : comparaison exacte", () => {
-  assert.equal(hashesEqual("abc", "abc"), true);
-  assert.equal(hashesEqual("abc", "abd"), false);
-  assert.equal(hashesEqual("abc", "abcd"), false);
-});
+const listActionsStatement = database.prepare(`
+  SELECT id, action_type, amount, decision, risk_score, explanation, created_at, agent_name
+  FROM actions
+  ORDER BY created_at DESC, id DESC
+`);
+
+const updatePendingActionStatement = database.prepare(`
+  UPDATE actions
+  SET decision = ?
+  WHERE id = ? AND decision = 'pending_approval'
+`);
+
+const updateExplanationStatement = database.prepare(`
+  UPDATE actions
+  SET explanation = ?
+  WHERE id = ? AND explanation IS NULL
+`);
+
+const getActionStatement = database.prepare(`
+  SELECT id, action_type, amount, metadata_json, decision, reason, risk_score, explanation, created_at
+  FROM actions
+  WHERE id = ?
+`);
+
+function isBusyError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const code = "code" in error ? String(error.code) : "";
+  return (
+    code === "ERR_SQLITE_BUSY" ||
+    code === "ERR_SQLITE_LOCKED" ||
+    /database is locked|database table is locked/iu.test(error.message)
+  );
+}
+
+export function withBusyRetry<T>(operation: () => T): T {
+  let delayMs = 25;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      return operation();
+    } catch (error) {
+      if (!isBusyError(error) || attempt === 4) {
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+      delayMs *= 2;
+    }
+  }
+  throw new Error("SQLite operation failed after retries.");
+}
+
+let transactionDepth = 0;
+
+// Réentrant : un appel imbriqué rejoint la transaction en cours, et c'est la
+// transaction extérieure qui valide ou annule l'ensemble.
+export function inTransaction<T>(operation: () => T): T {
+  if (transactionDepth > 0) {
+    return operation();
+  }
+  database.exec("BEGIN IMMEDIATE");
+  transactionDepth += 1;
+  try {
+    const result = operation();
+    database.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      database.exec("ROLLBACK");
+    } catch {
+      // Preserve the original SQLite error.
+    }
+    throw error;
+  } finally {
+    transactionDepth -= 1;
+  }
+}
+
+export interface ActionAgent {
+  id: string;
+  name: string;
+}
+
+export function recordActionWithId(
+  action: ActionInput,
+  evaluation: ActionEvaluation,
+  agent?: ActionAgent,
+): { id: number; stored: StoredAction } {
+  const createdAt = new Date().toISOString();
+  const id = withBusyRetry(() =>
+    inTransaction(() => {
+      const result = insertAction.run(
+        action.actionType,
+        action.amount ?? null,
+        JSON.stringify(action.metadata),
+        evaluation.decision,
+        evaluation.reason,
+        evaluation.riskScore,
+        evaluation.explanation ?? null,
+        createdAt,
+        agent?.id ?? null,
+        agent?.name ?? null,
+      );
+      return Number(result.lastInsertRowid);
+    }),
+  );
+
+  return { id, stored: { ...action, ...evaluation, createdAt } };
+}
+
+export function recordAction(
+  action: ActionInput,
+  evaluation: ActionEvaluation,
+): StoredAction {
+  return recordActionWithId(action, evaluation).stored;
+}
+
+/** Ajoute l'explication de l'Advisor après coup, sans jamais écraser un texte existant. */
+export function setActionExplanation(id: number, explanation: string): void {
+  withBusyRetry(() =>
+    inTransaction(() => {
+      updateExplanationStatement.run(explanation, id);
+    }),
+  );
+}
+
+export function listActions(): ActionListItem[] {
+  return listActionsStatement.all().map((row) => {
+    const amount = row["amount"];
+
+    return {
+      id: Number(row["id"]),
+      actionType: String(row["action_type"]),
+      ...(amount === null ? {} : { amount: Number(amount) }),
+      decision: row["decision"] as Decision,
+      riskScore: Number(row["risk_score"]),
+      ...(typeof row["explanation"] === "string"
+        ? { explanation: String(row["explanation"]) }
+        : {}),
+      createdAt: String(row["created_at"]),
+      ...(typeof row["agent_name"] === "string"
+        ? { agentName: String(row["agent_name"]) }
+        : {}),
+    };
+  });
+}
+
+export function getAction(id: number): (StoredAction & { id: number }) | undefined {
+  const row = getActionStatement.get(id) as Record<string, unknown> | undefined;
+  if (!row) {
+    return undefined;
+  }
+
+  const amount = row["amount"];
+  return {
+    id,
+    actionType: String(row["action_type"]),
+    ...(amount === null ? {} : { amount: Number(amount) }),
+    metadata: JSON.parse(String(row["metadata_json"])) as Record<string, unknown>,
+    decision: row["decision"] as Decision,
+    reason: String(row["reason"]),
+    riskScore: Number(row["risk_score"]),
+    ...(typeof row["explanation"] === "string"
+      ? { explanation: String(row["explanation"]) }
+      : {}),
+    createdAt: String(row["created_at"]),
+  };
+}
+
+export function updatePendingActionDecision(
+  id: number,
+  decision: ManualActionDecision,
+): boolean {
+  return withBusyRetry(() =>
+    inTransaction(() => {
+      const result = updatePendingActionStatement.run(decision, id);
+      return Number(result.changes) > 0;
+    }),
+  );
+}
