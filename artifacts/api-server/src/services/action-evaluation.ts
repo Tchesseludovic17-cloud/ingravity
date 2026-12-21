@@ -8,6 +8,10 @@ import {
 import { BlockWindow } from "../domain/circuit-breaker";
 import type { Principal } from "../middlewares/api-key";
 import {
+  computeHash,
+  createApproval,
+} from "../repositories/approval-repository";
+import {
   AgentError,
   changeAgentStatus,
   getAgent,
@@ -77,14 +81,21 @@ const breakerThreshold = readNonNegativeInt("INGRAVITY_BREAKER_THRESHOLD", 5);
 const breakerWindowSeconds = Math.max(1, readNonNegativeInt("INGRAVITY_BREAKER_WINDOW_SECONDS", 60));
 const blockWindow = new BlockWindow(breakerThreshold, breakerWindowSeconds * 1000);
 
+export interface EvaluationOutcome extends ActionEvaluation {
+  /** Identifiant de l'action enregistrée (lien avec le journal). */
+  actionId: number;
+  /** Présent seulement quand une validation humaine est requise. */
+  approval?: { id: string; status: "pending"; expiresAt: string };
+}
+
 function recordControlBlock(
   action: ActionInput,
   reason: string,
   agent: ActionAgent | undefined,
-): ActionEvaluation {
+): EvaluationOutcome {
   const evaluation: ActionEvaluation = { decision: "blocked", reason, riskScore: 100 };
-  recordActionWithId(maskAction(action), evaluation, agent);
-  return evaluation;
+  const { id } = recordActionWithId(maskAction(action), evaluation, agent);
+  return { ...evaluation, actionId: id };
 }
 
 function maskAction(action: ActionInput): ActionInput {
@@ -105,7 +116,7 @@ function maskAction(action: ActionInput): ActionInput {
 export async function evaluateAndRecordAction(
   action: ActionInput,
   principal?: Principal,
-): Promise<ActionEvaluation> {
+): Promise<EvaluationOutcome> {
   const agent: ActionAgent | undefined =
     principal?.kind === "agent"
       ? { id: principal.agent.id, name: principal.agent.name }
@@ -179,8 +190,24 @@ export async function evaluateAndRecordAction(
 
   // La décision est enregistrée et renvoyée sans attendre le modèle.
   const { id } = recordActionWithId(safeAction, finalEvaluation, agent);
+
+  // Validation humaine : l'accord sera lié à l'empreinte de la requête exacte
+  // (données brutes, identité de l'appelant) et expirera.
+  let outcome: EvaluationOutcome = { ...finalEvaluation, actionId: id };
+  if (finalEvaluation.decision === "pending_approval") {
+    const approval = createApproval(
+      id,
+      agent?.id ?? null,
+      computeHash(agent?.id ?? null, action),
+    );
+    outcome = {
+      ...outcome,
+      approval: { id: approval.id, status: "pending", expiresAt: approval.expiresAt },
+    };
+  }
+
   if (!shouldAdvise(finalEvaluation.decision)) {
-    return finalEvaluation;
+    return outcome;
   }
 
   const explained = explainDecision(safeAction, rule, finalEvaluation)
@@ -192,7 +219,7 @@ export async function evaluateAndRecordAction(
     .catch(() => undefined);
 
   if (advisorWaitMs <= 0) {
-    return finalEvaluation;
+    return outcome;
   }
 
   let timer: NodeJS.Timeout | undefined;
@@ -201,5 +228,6 @@ export async function evaluateAndRecordAction(
   });
   const text = await Promise.race([explained, timeout]);
   if (timer) clearTimeout(timer);
-  return text ? { ...finalEvaluation, explanation: text } : finalEvaluation;
+  return text ? { ...outcome, explanation: text } : outcome;
 }
+
