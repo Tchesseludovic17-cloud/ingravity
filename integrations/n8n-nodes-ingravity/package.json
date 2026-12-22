@@ -1,8 +1,30 @@
 {
   "name": "n8n-nodes-ingravity",
   "version": "0.1.0",
-  "private": true,
   "description": "An n8n approval gate that checks proposed actions with the InGravity API.",
+  "keywords": [
+    "n8n-community-node-package",
+    "n8n",
+    "ingravity",
+    "ai-agents",
+    "guardrails",
+    "human-in-the-loop",
+    "approval",
+    "security"
+  ],
+  "homepage": "https://github.com/Tchesseludovic17-cloud/ingravity/tree/main/integrations/n8n-nodes-ingravity#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tchesseludovic17-cloud/ingravity.git",
+    "directory": "integrations/n8n-nodes-ingravity"
+  },
+  "bugs": {
+    "url": "https://github.com/Tchesseludovic17-cloud/ingravity/issues"
+  },
+  "author": {
+    "name": "Tchesseludovic17-cloud",
+    "url": "https://github.com/Tchesseludovic17-cloud"
+  },
   "license": "MIT",
   "main": "dist/index.js",
   "files": [
@@ -27,5 +49,9 @@
     "@types/node": "catalog:",
     "n8n-workflow": "2.16.0",
     "typescript": "^5.9.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }
