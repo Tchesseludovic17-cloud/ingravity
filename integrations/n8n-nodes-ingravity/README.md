@@ -18,6 +18,12 @@ pnpm install
 pnpm --filter n8n-nodes-ingravity run build
 ```
 
+## Install from npm
+
+In n8n, open **Settings > Community Nodes > Install**, enter `n8n-nodes-ingravity`, and accept the community node notice. The node appears as **InGravity Guard**. On a self-hosted instance you can also run `npm install n8n-nodes-ingravity` in `~/.n8n/nodes` and restart n8n.
+
+You need a running InGravity server (open source, self-hosted): https://github.com/Tchesseludovic17-cloud/ingravity
+
 ## Install in a local n8n instance
 
 The following uses the standard n8n user directory for a self-hosted instance installed on the same machine:
@@ -79,3 +85,4 @@ The node sends one `POST <base URL>/check-action` request per input item with th
 ```
 
 The node sends the shared API key in the `X-API-Key` header. Keep the key secret and do not commit it in a workflow export or repository.
+
