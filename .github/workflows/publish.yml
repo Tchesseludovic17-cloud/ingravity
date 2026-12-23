@@ -1,0 +1,36 @@
+name: Publish n8n node to npm
+
+# Lancement manuel : onglet Actions > « Publish n8n node to npm » > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # nécessaire pour la preuve de provenance npm
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --filter n8n-nodes-ingravity...
+
+      - name: Test the node
+        run: pnpm --filter n8n-nodes-ingravity test
+
+      - name: Publish with provenance
+        working-directory: integrations/n8n-nodes-ingravity
+        run: pnpm publish --access public --provenance --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
