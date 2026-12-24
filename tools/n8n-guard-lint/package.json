@@ -1,0 +1,21 @@
+{
+  "name": "n8n-guard-lint",
+  "version": "0.1.0",
+  "description": "Checks exported n8n workflows: fails when a node with side effects (email, payment, database write, HTTP write, shell) can run without an InGravity Guard in front of it.",
+  "keywords": ["n8n", "lint", "security", "ai-agents", "guardrails", "ingravity", "workflow"],
+  "homepage": "https://github.com/Tchesseludovic17-cloud/ingravity/tree/main/tools/n8n-guard-lint#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tchesseludovic17-cloud/ingravity.git",
+    "directory": "tools/n8n-guard-lint"
+  },
+  "bugs": { "url": "https://github.com/Tchesseludovic17-cloud/ingravity/issues" },
+  "author": { "name": "Tchesseludovic17-cloud", "url": "https://github.com/Tchesseludovic17-cloud" },
+  "license": "MIT",
+  "bin": { "n8n-guard-lint": "bin/n8n-guard-lint.js" },
+  "main": "src/lint.js",
+  "files": ["bin", "src", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test tests/*.test.js" },
+  "publishConfig": { "access": "public", "provenance": true }
+}
