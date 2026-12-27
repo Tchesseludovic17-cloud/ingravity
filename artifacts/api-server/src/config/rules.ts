@@ -1,7 +1,12 @@
 
+
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getArtifactDirectory } from "../lib/paths";
+import {
+  recordRulesChange,
+  recordStartupRules,
+} from "../repositories/rule-history-repository";
 import {
   type ActionRule,
   type Decision,
@@ -177,6 +182,12 @@ function loadRules(): ActionRule[] {
 }
 
 let actionRules = loadRules();
+let rulesVersion = recordStartupRules(actionRules);
+
+/** Version courte du jeu de règles en vigueur (voir l'historique des règles). */
+export function getRulesVersion(): string {
+  return rulesVersion;
+}
 
 function normalizeActionType(value: string): string {
   return value.trim().toLocaleLowerCase();
@@ -201,7 +212,15 @@ export function getActiveRules(): ActionRule[] {
   }));
 }
 
-export function saveActiveRules(rawRules: unknown): ActionRule[] {
+export interface RulesChangeInfo {
+  source: string;
+  changedBy?: string;
+}
+
+export function saveActiveRules(
+  rawRules: unknown,
+  change: RulesChangeInfo = { source: "api", changedBy: "admin" },
+): ActionRule[] {
   const rules = parseRules(rawRules);
   const rulesPath = getRulesPath();
   const temporaryPath = `${rulesPath}.tmp`;
@@ -213,5 +232,6 @@ export function saveActiveRules(rawRules: unknown): ActionRule[] {
   );
   renameSync(temporaryPath, rulesPath);
   actionRules = rules;
+  rulesVersion = recordRulesChange(rules, change.source, change.changedBy);
   return getActiveRules();
 }
