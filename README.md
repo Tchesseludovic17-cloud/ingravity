@@ -212,6 +212,25 @@ else: it cannot create agents, edit rules or approve anything.
 Blocked-by-control decisions (kill switch, suspended or revoked agent) are
 recorded in the action history like any other decision.
 
+### Audit trail: which rule decided
+
+Every evaluated action is recorded with:
+
+- `rule_id`: the action type of the rule that decided (`null` when no rule matched, or when a control such as the kill switch or a suspended agent blocked it);
+- `rules_version`: a 12-character fingerprint of the whole rule set in force at that moment (it does not depend on the order of rules or fields);
+- `payload_hash`: a keyed hash (HMAC-SHA256) of the raw request and the caller's identity. The raw request is not stored, so the hash is how you prove later that a request is the one that was evaluated.
+
+`check-action` also returns `rule_id` and `rules_version`, and the dashboard shows the rule in the actions table.
+
+Rule changes are versioned. As an administrator you can list them and read any past rule set:
+
+```bash
+curl -H "X-API-Key: $INGRAVITY_API_KEY" http://localhost:8080/api/rules/versions
+curl -H "X-API-Key: $INGRAVITY_API_KEY" http://localhost:8080/api/rules/versions/<version>
+```
+
+Each change records its source (`initial`, `rule form`, `template: <id>`, `durable approval`, or `startup (rules file changed outside the app)`) and who made it. Rows created before this feature have no rule id or version. Restoring an old version is not available yet.
+
 ### Alternative: manual installation without Docker
 
 Use this mode if you prefer to install each service directly on the host.
