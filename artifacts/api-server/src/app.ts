@@ -5,6 +5,7 @@ import router from "./routes";
 import { checkActionHandler } from "./routes/check-action";
 import { agentsApiRouter, agentsPageRouter } from "./routes/agents";
 import approvalsRouter from "./routes/approvals";
+import ruleVersionsRouter from "./routes/rule-versions";
 import dashboardRouter from "./routes/dashboard";
 import loginRouter from "./routes/login";
 import mcpRouter from "./routes/mcp";
@@ -47,6 +48,7 @@ app.use(mcpRouter);
 // Keep the workspace's existing /api namespace working as well.
 app.use("/api", agentsApiRouter);
 app.use("/api", approvalsRouter);
+app.use("/api", ruleVersionsRouter);
 app.use("/api", router);
 app.use("/api", mcpRouter);
 
