@@ -67,6 +67,7 @@ export function applyDurableRuleProposal(
     currentRules.map((rule) =>
       rule.action_type === proposal.actionType ? proposal.proposedRule : rule,
     ),
+    { source: "durable approval", changedBy: "admin (dashboard)" },
   );
 }
 
@@ -95,7 +96,10 @@ export function addOrReplaceAmountRule(input: AmountRuleInput): ActionRule[] {
     ...currentRules.filter((rule) => rule.action_type !== input.actionType),
     replacement,
   ];
-  return saveActiveRules(nextRules);
+  return saveActiveRules(nextRules, {
+    source: "rule form",
+    changedBy: "admin (dashboard)",
+  });
 }
 
 export function activateRuleTemplate(
@@ -106,6 +110,9 @@ export function activateRuleTemplate(
     return undefined;
   }
 
-  saveActiveRules(template.rules);
+  saveActiveRules(template.rules, {
+    source: `template: ${template.id}`,
+    changedBy: "admin (dashboard)",
+  });
   return template;
 }
