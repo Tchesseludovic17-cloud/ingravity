@@ -1,5 +1,5 @@
 import { logger } from "../lib/logger";
-import { findRule } from "../config/rules";
+import { findRule, getRulesVersion } from "../config/rules";
 import {
   evaluateAction,
   type ActionEvaluation,
@@ -20,6 +20,7 @@ import {
 import { scrubData, scrubString, totalRedactions } from "../domain/scrubber";
 import {
   type ActionAgent,
+  type ActionAudit,
   recordActionWithId,
   setActionExplanation,
 } from "../repositories/action-repository";
@@ -86,16 +87,26 @@ export interface EvaluationOutcome extends ActionEvaluation {
   actionId: number;
   /** Présent seulement quand une validation humaine est requise. */
   approval?: { id: string; status: "pending"; expiresAt: string };
+  /** Règle appliquée (son type d'action) ; null si aucune règle ne correspondait. */
+  ruleId: string | null;
+  /** Version du jeu de règles en vigueur au moment de la décision. */
+  rulesVersion: string;
 }
 
 function recordControlBlock(
   action: ActionInput,
   reason: string,
   agent: ActionAgent | undefined,
+  audit: ActionAudit,
 ): EvaluationOutcome {
   const evaluation: ActionEvaluation = { decision: "blocked", reason, riskScore: 100 };
-  const { id } = recordActionWithId(maskAction(action), evaluation, agent);
-  return { ...evaluation, actionId: id };
+  const { id } = recordActionWithId(maskAction(action), evaluation, agent, audit);
+  return {
+    ...evaluation,
+    actionId: id,
+    ruleId: audit.ruleId,
+    rulesVersion: audit.rulesVersion,
+  };
 }
 
 function maskAction(action: ActionInput): ActionInput {
@@ -122,6 +133,13 @@ export async function evaluateAndRecordAction(
       ? { id: principal.agent.id, name: principal.agent.name }
       : undefined;
 
+  // Éléments d'audit : version des règles et empreinte de la requête brute.
+  const baseAudit: ActionAudit = {
+    ruleId: null,
+    rulesVersion: getRulesVersion(),
+    payloadHash: computeHash(agent?.id ?? null, action),
+  };
+
   // 1) Interrupteur global, 2) statut de l'agent : avant toute règle, en base
   //    à chaque appel (pas de cache), pour qu'un blocage soit immédiat.
   const killSwitch = getKillSwitch();
@@ -130,6 +148,7 @@ export async function evaluateAndRecordAction(
       action,
       `Global kill switch is active: all actions are blocked.${killSwitch.reason ? ` Reason: ${killSwitch.reason}` : ""}`,
       agent,
+      baseAudit,
     );
   }
   if (agent) {
@@ -139,6 +158,7 @@ export async function evaluateAndRecordAction(
         action,
         `Agent "${agent.name}" has been revoked: its credentials are no longer valid.`,
         agent,
+        baseAudit,
       );
     }
     if (current.status === "suspended") {
@@ -146,6 +166,7 @@ export async function evaluateAndRecordAction(
         action,
         `Agent "${agent.name}" is suspended: its actions are blocked until an administrator resumes it.${current.statusReason ? ` Reason: ${current.statusReason}` : ""}`,
         agent,
+        baseAudit,
       );
     }
   }
@@ -189,16 +210,22 @@ export async function evaluateAndRecordAction(
   }
 
   // La décision est enregistrée et renvoyée sans attendre le modèle.
-  const { id } = recordActionWithId(safeAction, finalEvaluation, agent);
+  const audit: ActionAudit = { ...baseAudit, ruleId: rule?.action_type ?? null };
+  const { id } = recordActionWithId(safeAction, finalEvaluation, agent, audit);
 
   // Validation humaine : l'accord sera lié à l'empreinte de la requête exacte
   // (données brutes, identité de l'appelant) et expirera.
-  let outcome: EvaluationOutcome = { ...finalEvaluation, actionId: id };
+  let outcome: EvaluationOutcome = {
+    ...finalEvaluation,
+    actionId: id,
+    ruleId: audit.ruleId,
+    rulesVersion: audit.rulesVersion,
+  };
   if (finalEvaluation.decision === "pending_approval") {
     const approval = createApproval(
       id,
       agent?.id ?? null,
-      computeHash(agent?.id ?? null, action),
+      audit.payloadHash,
     );
     outcome = {
       ...outcome,
