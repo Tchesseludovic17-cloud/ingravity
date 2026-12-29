@@ -4,6 +4,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const MAX_METADATA_DEPTH = 32;
+
+// Itératif (pas de récursion) : un corps très imbriqué ne doit pas faire planter le serveur.
+function isTooDeep(value: unknown, limit: number): boolean {
+  const stack: Array<[unknown, number]> = [[value, 1]];
+  while (stack.length > 0) {
+    const [current, depth] = stack.pop() as [unknown, number];
+    if (typeof current !== "object" || current === null) continue;
+    if (depth > limit) return true;
+    for (const inner of Object.values(current)) stack.push([inner, depth + 1]);
+  }
+  return false;
+}
+
 export type ParsedActionRequest =
   | { ok: true; action: ActionInput }
   | { ok: false; error: string };
@@ -26,6 +40,10 @@ export function parseActionRequest(body: unknown): ParsedActionRequest {
   }
   if (!isRecord(metadata)) {
     return { ok: false, error: "The metadata field must be a JSON object." };
+  }
+
+  if (isTooDeep(metadata, MAX_METADATA_DEPTH)) {
+    return { ok: false, error: "The metadata field is nested too deeply (maximum 32 levels)." };
   }
 
   return {
